@@ -6,7 +6,7 @@ function NotificationsPage() {
   const { alerts, matches, query, setQuery, feedback, setFeedback, markNotificationRead } = useReviewerWorkspace();
   const visible = alerts.filter((item) => matches(`${item.title} ${item.type}`));
   return (
-    <ReviewerPageShell title="Thông báo" description="Theo dõi các nhắc việc và cập nhật trong hệ thống." query={query} onSearchChange={setQuery} feedback={feedback} onFeedbackDismiss={() => setFeedback('')}>
+    <ReviewerPageShell title="Thông báo" query={query} onSearchChange={setQuery} feedback={feedback} onFeedbackDismiss={() => setFeedback('')}>
       <section className="reviewer-card">
         <div className="reviewer-card-heading"><div><h2>Notification center</h2><p>Thông báo công việc, quy trình và hạn chuẩn.</p></div></div>
         <div className="notification-list">

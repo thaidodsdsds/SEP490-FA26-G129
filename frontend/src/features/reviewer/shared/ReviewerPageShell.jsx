@@ -21,7 +21,7 @@ function ReviewerPageShell({
         <div>
           <p className="eyebrow">REVIEWER WORKSPACE</p>
           <h1>{title}</h1>
-          <p>{description}</p>
+          {description ? <p>{description}</p> : null}
         </div>
         {badge ? <span className="demo-pill"><span /> {badge}</span> : null}
       </header>
