@@ -5,9 +5,7 @@ import { createInboundApi, getWarehouseDevicesApi } from '../../services/warehou
 function WarehouseInboundPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const backPath = location.pathname.startsWith('/internal/head-of-tech')
-    ? '/internal/head-of-tech/warehouse'
-    : '/internal/warehouse/transactions';
+  const backPath = '/internal/warehouse/transactions';
 
   const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -29,10 +27,12 @@ function WarehouseInboundPage() {
     const loadDevices = async () => {
       try {
         setLoading(true);
-        const data = await getWarehouseDevicesApi();
+        const data = await getWarehouseDevicesApi({ in_stock: false });
         setDevices(data);
         if (data.length > 0) {
           setFormData((prev) => ({ ...prev, device_id: String(data[0].id) }));
+        } else {
+          setFormData((prev) => ({ ...prev, device_id: '' }));
         }
       } catch (err) {
         setFeedback({ type: 'error', message: 'Không thể tải danh sách thiết bị lưu trữ.' });
@@ -75,16 +75,26 @@ function WarehouseInboundPage() {
         message: `Đã lập phiếu nhập kho thành công cho thiết bị ${selectedDevice?.name || ''} (S/N: ${selectedDevice?.serial_number || ''}).`,
       });
 
+      // Cập nhật lại danh sách thiết bị chưa nhập kho
+      const updatedDevices = await getWarehouseDevicesApi({ in_stock: false });
+      setDevices(updatedDevices);
+
       // Reset form
       setFormData((prev) => ({
         ...prev,
+        device_id: updatedDevices.length > 0 ? String(updatedDevices[0].id) : '',
+        service_request_item_id: '',
         receiver_notes: '',
         photo_url: '',
       }));
     } catch (err) {
       setFeedback({
         type: 'error',
-        message: err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi tạo phiếu nhập kho.',
+        message:
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Có lỗi xảy ra khi tạo phiếu nhập kho.',
       });
     } finally {
       setSubmitting(false);
@@ -152,13 +162,18 @@ function WarehouseInboundPage() {
                 value={formData.device_id}
                 onChange={handleChange}
                 required
+                disabled={devices.length === 0}
                 style={{ width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
               >
-                {devices.map((dev) => (
-                  <option key={dev.id} value={dev.id}>
-                    {dev.name} (S/N: {dev.serial_number}) - {dev.customer?.company_name || 'Khách vãng lai'}
-                  </option>
-                ))}
+                {devices.length === 0 ? (
+                  <option value="">-- Tất cả thiết bị hiện đều đã được nhập vào kho --</option>
+                ) : (
+                  devices.map((dev) => (
+                    <option key={dev.id} value={dev.id}>
+                      {dev.name} (S/N: {dev.serial_number}) - {dev.customer?.company_name || 'Khách vãng lai'}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -171,9 +186,12 @@ function WarehouseInboundPage() {
                 name="service_request_item_id"
                 value={formData.service_request_item_id}
                 onChange={handleChange}
-                placeholder="Ví dụ: 101"
+                placeholder="Để trống nếu không rõ hoặc không có"
                 style={{ width: '100%', padding: '10px 12px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
               />
+              <span style={{ fontSize: '0.8rem', color: '#64748b', marginTop: 4, display: 'block' }}>
+                * Không bắt buộc: Hãy để trống ô này nếu tiếp nhận thiết bị lưu kho độc lập hoặc chưa rõ mã yêu cầu.
+              </span>
             </div>
           </div>
         )}
@@ -277,8 +295,16 @@ function WarehouseInboundPage() {
           </button>
           <button
             type="submit"
-            disabled={submitting}
-            style={{ padding: '10px 24px', borderRadius: 6, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer', fontWeight: 600 }}
+            disabled={submitting || devices.length === 0}
+            style={{
+              padding: '10px 24px',
+              borderRadius: 6,
+              border: 'none',
+              background: devices.length === 0 ? '#94a3b8' : '#2563eb',
+              color: '#fff',
+              cursor: devices.length === 0 ? 'not-allowed' : 'pointer',
+              fontWeight: 600,
+            }}
           >
             {submitting ? 'Đang tạo phiếu...' : '✓ Xác nhận nhập kho & In nhãn mã vạch'}
           </button>
