@@ -21,6 +21,7 @@ import SalesCustomerDetailPage from '../features/sales/customers/SalesCustomerDe
 import HeadSalesCustomerAssignmentPage from '../features/sales/customers/HeadSalesCustomerAssignmentPage.jsx';
 import ServiceRequestCreatePage from '../features/sales/service-requests/ServiceRequestCreatePage.jsx';
 import QuotationCreatePage from '../features/sales/quotations/QuotationCreatePage.jsx';
+import QuotationListPage from '../features/sales/quotations/QuotationListPage.jsx';
 import QuotationDetailPage from '../features/sales/quotations/QuotationDetailPage.jsx';
 import HeadSalesQuotationApprovalPage from '../features/sales/quotations/HeadSalesQuotationApprovalPage.jsx';
 import ContractListPage from '../features/contracts/ContractListPage.jsx';
@@ -34,6 +35,7 @@ import HeadOfTechPage from '../features/operations/HeadOfTechPage.jsx';
 
 import ReviewerWorkspaceProvider from '../features/reviewer/ReviewerWorkspaceProvider.jsx';
 import ReviewerDashboardPage from '../features/reviewer/pages/dashboard/ReviewerDashboardPage.jsx';
+import TechnicalAppraisalPage from '../features/reviewer/features/appraisals/TechnicalAppraisalPage.jsx';
 import WorkOrdersPage from '../features/reviewer/features/work-orders/WorkOrdersPage.jsx';
 import AssignmentsPage from '../features/reviewer/features/assignments/AssignmentsPage.jsx';
 import ServiceTypesPage from '../features/reviewer/features/service-types/ServiceTypesPage.jsx';
@@ -229,7 +231,7 @@ const salesRoutes = [
       { path: 'service-requests', element: <CustomerServiceRequestListPage role="sales" /> },
       { path: 'service-requests/new', element: <ServiceRequestCreatePage /> },
       { path: 'service-requests/:id', element: <CustomerServiceRequestDetailPage role="sales" /> },
-      { path: 'quotations', element: <QuotationCreatePage /> },
+      { path: 'quotations', element: <QuotationListPage /> },
       { path: 'quotations/new', element: <QuotationCreatePage /> },
       { path: 'quotations/:id', element: <QuotationDetailPage role="sales" /> },
       { path: 'contracts', element: <ContractListPage basePath="/internal/sales/contracts" canCreate /> },
@@ -303,6 +305,7 @@ const internalRoutes = [
         ),
         children: [
           { index: true, element: <ReviewerDashboardPage /> },
+          { path: 'technical-appraisals', element: <TechnicalAppraisalPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'assignments', element: <AssignmentsPage /> },
           { path: 'service-types', element: <ServiceTypesPage /> },

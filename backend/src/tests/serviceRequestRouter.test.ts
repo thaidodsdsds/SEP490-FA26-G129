@@ -159,6 +159,10 @@ describe('Service Requests Module API', () => {
           {
             id: 88,
             request_code: 'SR-2026-088',
+            technical_reviewed_by: null,
+            technical_reviewer_name: null,
+            technical_reviewed_at: null,
+            technical_review_note: null,
             created_at: '2026-10-28T11:30:00.000Z',
             customer: {
               id: 1,
@@ -171,6 +175,10 @@ describe('Service Requests Module API', () => {
           {
             id: 12,
             request_code: 'SR-2026-012',
+            technical_reviewed_by: null,
+            technical_reviewer_name: null,
+            technical_reviewed_at: null,
+            technical_review_note: null,
             created_at: '2026-05-10T09:00:00.000Z',
             customer: {
               id: 2,
@@ -477,7 +485,7 @@ describe('Service Requests Module API', () => {
         customer_id: 1,
         created_by: 8,
         location_type: 'In-lab',
-        status: 'New',
+        status: 'PendingTechnicalReview',
         items: [
           {
             id: 500,
@@ -556,7 +564,7 @@ describe('Service Requests Module API', () => {
         customer_id: 1,
         created_by: 20,
         location_type: 'On-site',
-        status: 'New',
+        status: 'PendingTechnicalReview',
         attachments: [
           {
             id: 700,

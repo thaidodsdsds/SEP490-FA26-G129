@@ -10,9 +10,13 @@ import {
   createServiceRequest,
   getServiceRequestDetail,
   listServiceRequests,
+  listTechnicalAppraisals,
   REQUEST_CODE_REGEX,
   resolveAccountCustomerId,
+  reviewTechnicalAppraisal,
   type ServiceRequestLocationType,
+  submitForTechnicalAppraisal,
+  type TechnicalAppraisalItemInput,
   updateServiceRequest,
   type UpdateServiceRequestInput,
 } from './service-requests.service.js';
@@ -493,3 +497,86 @@ export const updateServiceRequestHandler: RequestHandler = async (req, res, next
     return next(error);
   }
 };
+
+/**
+ * Controller gửi phiếu yêu cầu sang Trưởng phòng Kỹ thuật thẩm định (POST /api/v1/service-requests/:id/submit-technical-review)
+ */
+export const submitForTechnicalAppraisalHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      return next(new AppError('Mã phiếu yêu cầu không hợp lệ.', 400, ERROR_CODES.BAD_REQUEST));
+    }
+
+    const authUser =
+      typeof req.user === 'object' && req.user !== null
+        ? (req.user as { id?: unknown })
+        : {};
+
+    const { note } = (req.body ?? {}) as { note?: string };
+    const updated = await submitForTechnicalAppraisal(id, Number(authUser.id), note);
+    return res.status(200).json(buildSuccessResponse(updated));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Controller Trưởng phòng Kỹ thuật thẩm định & gán chuẩn/quy trình (POST /api/v1/service-requests/:id/technical-appraisal)
+ */
+export const reviewTechnicalAppraisalHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      return next(new AppError('Mã phiếu yêu cầu không hợp lệ.', 400, ERROR_CODES.BAD_REQUEST));
+    }
+
+    const authUser =
+      typeof req.user === 'object' && req.user !== null
+        ? (req.user as { id?: unknown })
+        : {};
+
+    const reviewerId = Number(authUser.id);
+    if (!isPositiveInteger(reviewerId)) {
+      return next(new AppError('Không xác định được danh tính người thẩm định.', 401, ERROR_CODES.UNAUTHORIZED));
+    }
+
+    const { decision, technical_review_note, items } = (req.body ?? {}) as {
+      decision?: string;
+      technical_review_note?: string;
+      items?: TechnicalAppraisalItemInput[];
+    };
+
+    if (decision !== 'Approve' && decision !== 'Reject') {
+      return next(new AppError('Quyết định thẩm định phải là "Approve" hoặc "Reject".', 400, ERROR_CODES.BAD_REQUEST));
+    }
+
+    const updated = await reviewTechnicalAppraisal(
+      id,
+      {
+        decision,
+        technical_review_note: typeof technical_review_note === 'string' ? technical_review_note.trim() : null,
+        items: Array.isArray(items) ? items : [],
+      },
+      reviewerId,
+    );
+
+    return res.status(200).json(buildSuccessResponse(updated));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Controller lấy danh sách phiếu yêu cầu cho màn hình Thẩm định kỹ thuật (GET /api/v1/service-requests/technical-appraisals)
+ */
+export const getTechnicalAppraisalsHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const appraisals = await listTechnicalAppraisals(statusFilter);
+    return res.status(200).json(buildSuccessResponse(appraisals));
+  } catch (error) {
+    return next(error);
+  }
+};
+

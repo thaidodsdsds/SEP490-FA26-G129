@@ -236,12 +236,35 @@ export const createQuotation = async (
     );
   }
 
-  if (NON_QUOTABLE_REQUEST_STATUSES.has(serviceRequest.status)) {
-    throw new AppError(
-      `Không thể lập báo giá cho phiếu yêu cầu đang ở trạng thái "${serviceRequest.status}".`,
-      400,
-      ERROR_CODES.VALIDATION_ERROR,
-    );
+  if (serviceRequest.status !== 'TechnicallyApproved' && serviceRequest.status !== 'Quoted') {
+    if (serviceRequest.status === 'PendingTechnicalReview') {
+      throw new AppError(
+        'Phiếu yêu cầu này đang chờ Trưởng phòng Kỹ thuật thẩm định năng lực và gán chuẩn đo. Chưa thể lập báo giá.',
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
+    if (serviceRequest.status === 'TechnicalRejected') {
+      throw new AppError(
+        'Phiếu yêu cầu này đã bị Trưởng phòng Kỹ thuật từ chối do không khả thi về mặt kỹ thuật/chuẩn đo.',
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
+    if (serviceRequest.status === 'New') {
+      throw new AppError(
+        'Phiếu yêu cầu cần được gửi và được Trưởng phòng Kỹ thuật thẩm định trước khi lập báo giá.',
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
+    if (NON_QUOTABLE_REQUEST_STATUSES.has(serviceRequest.status)) {
+      throw new AppError(
+        `Không thể lập báo giá cho phiếu yêu cầu đang ở trạng thái "${serviceRequest.status}".`,
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
   }
 
   // 2. Kiểm tra các báo giá hiện có của ServiceRequest này

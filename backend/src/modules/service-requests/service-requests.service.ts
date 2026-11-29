@@ -5,6 +5,7 @@ import dataSource from '../../database/dataSource.js';
 import {
   Account,
   Attachment,
+  CalibrationProcedure,
   Customer,
   Device,
   InitialInspection,
@@ -94,6 +95,13 @@ export interface ServiceRequestItemSummary {
   service_type_name: string;
   service_kind: string;
   standard_code: string | null;
+  procedure_id?: number | null;
+  procedure_name?: string | null;
+  procedure_code?: string | null;
+  master_standard_id?: number | null;
+  master_standard_name?: string | null;
+  master_standard_code?: string | null;
+  technical_note?: string | null;
   status: string;
   initial_inspection?: {
     id: number;
@@ -143,6 +151,10 @@ export interface ServiceRequestSummary {
   special_notes?: string | null;
   accessories_note?: string | null;
   status?: string;
+  technical_reviewed_by?: number | null;
+  technical_reviewer_name?: string | null;
+  technical_reviewed_at?: Date | string | null;
+  technical_review_note?: string | null;
   created_at?: Date;
   customer: ServiceRequestCustomerInfo;
   items?: ServiceRequestItemSummary[];
@@ -156,6 +168,22 @@ export interface ServiceRequestDetailResult extends ServiceRequestSummary {
   can_cancel: boolean;
   attachments: CreatedServiceRequestAttachmentResult[];
   quotations?: ServiceRequestQuotationSummary[];
+}
+
+export interface TechnicalAppraisalItemInput {
+  service_request_item_id?: number;
+  device_id?: number;
+  service_type_id?: number;
+  procedure_id?: number | null;
+  master_standard_id?: number | null;
+  technical_note?: string | null;
+  feasibility_status: 'Approved' | 'Rejected';
+}
+
+export interface ReviewTechnicalAppraisalInput {
+  decision: 'Approve' | 'Reject';
+  technical_review_note?: string | null;
+  items?: TechnicalAppraisalItemInput[];
 }
 
 export interface UpdateServiceRequestInput {
@@ -193,8 +221,9 @@ export const resolveAccountCustomerId = async (accountId: number): Promise<numbe
 export const listServiceRequests = async (
   customerIdFilter?: number,
   assignedSalesIdFilter?: number,
+  customWhere?: Record<string, unknown>,
 ): Promise<ServiceRequestSummary[]> => {
-  const whereClause: Record<string, unknown> = {};
+  const whereClause: Record<string, unknown> = { ...(customWhere || {}) };
   if (customerIdFilter) {
     whereClause.customer_id = customerIdFilter;
   }
@@ -204,67 +233,16 @@ export const listServiceRequests = async (
 
   const requests = await dataSource.getRepository(ServiceRequest).find({
     ...(Object.keys(whereClause).length > 0 ? { where: whereClause } : {}),
-    select: {
-      id: true,
-      request_code: true,
-      location_type: true,
-      preferred_date: true,
-      special_notes: true,
-      accessories_note: true,
-      status: true,
-      created_at: true,
-      customer: {
-        id: true,
-        company_name: true,
-        tax_code: true,
-        address: true,
-        assigned_sales_id: true,
-      },
-      items: {
-        id: true,
-        device_id: true,
-        service_type_id: true,
-        status: true,
-        device: {
-          id: true,
-          name: true,
-          manufacturer: true,
-          model: true,
-          serial_number: true,
-          internal_code: true,
-        },
-        service_type: {
-          id: true,
-          name: true,
-          kind: true,
-          standard_code: true,
-        },
-      },
-      quotations: {
-        id: true,
-        subtotal: true,
-        discount_amount: true,
-        travel_fee: true,
-        total_amount: true,
-        estimated_completion_date: true,
-        status: true,
-        head_sales_note: true,
-        head_sales_decision: true,
-        head_sales_reviewed_at: true,
-        line_items: {
-          id: true,
-          service_request_item_id: true,
-          description: true,
-          unit_price: true,
-          discount_amount: true,
-        },
-      },
-    },
     relations: {
       customer: true,
+      technical_reviewer: true,
       items: {
         device: true,
         service_type: true,
+        procedure: {
+          service_type: true,
+        },
+        master_standard: true,
       },
       quotations: {
         line_items: true,
@@ -305,6 +283,10 @@ export const listServiceRequests = async (
       ...(req.special_notes ? { special_notes: req.special_notes } : {}),
       ...(req.accessories_note ? { accessories_note: req.accessories_note } : {}),
       ...(req.status ? { status: req.status } : {}),
+      technical_reviewed_by: req.technical_reviewed_by ?? null,
+      technical_reviewer_name: req.technical_reviewer?.full_name ?? null,
+      technical_reviewed_at: req.technical_reviewed_at ?? null,
+      technical_review_note: req.technical_review_note ?? null,
       created_at: req.created_at,
       customer: {
         id: req.customer.id,
@@ -328,6 +310,15 @@ export const listServiceRequests = async (
               service_type_name: item.service_type?.name ?? `Dịch vụ #${item.service_type_id}`,
               service_kind: item.service_type?.kind ?? 'Calibration',
               standard_code: item.service_type?.standard_code ?? null,
+              procedure_id: item.procedure_id ?? null,
+              procedure_name: item.procedure
+                ? `${item.procedure.service_type?.name || 'Quy trình'} (v${item.procedure.version})`
+                : null,
+              procedure_code: item.procedure?.service_type?.standard_code ?? null,
+              master_standard_id: item.master_standard_id ?? null,
+              master_standard_name: item.master_standard?.name ?? null,
+              master_standard_code: item.master_standard?.serial_number ?? null,
+              technical_note: item.technical_note ?? null,
               status: item.status,
             })),
           }
@@ -389,9 +380,14 @@ export const getServiceRequestDetail = async (
     },
     relations: {
       customer: true,
+      technical_reviewer: true,
       items: {
         device: true,
         service_type: true,
+        procedure: {
+          service_type: true,
+        },
+        master_standard: true,
       },
       attachments: true,
       quotations: {
@@ -443,8 +439,8 @@ export const getServiceRequestDetail = async (
     })),
   }));
 
-  const canEdit = req.status === 'New';
-  const canCancel = ['New', 'Quoted'].includes(req.status);
+  const canEdit = req.status === 'New' || req.status === 'TechnicalRejected';
+  const canCancel = ['New', 'PendingTechnicalReview', 'TechnicallyApproved', 'TechnicalRejected', 'Quoted'].includes(req.status);
 
   const itemIds = Array.isArray(req.items) ? req.items.map((i) => i.id) : [];
   let inspectionMap = new Map<number, InitialInspection>();
@@ -475,6 +471,10 @@ export const getServiceRequestDetail = async (
     special_notes: req.special_notes ?? null,
     accessories_note: req.accessories_note ?? null,
     status: req.status,
+    technical_reviewed_by: req.technical_reviewed_by ?? null,
+    technical_reviewer_name: req.technical_reviewer?.full_name ?? null,
+    technical_reviewed_at: req.technical_reviewed_at ?? null,
+    technical_review_note: req.technical_review_note ?? null,
     created_at: req.created_at,
     customer: {
       id: req.customer.id,
@@ -498,6 +498,15 @@ export const getServiceRequestDetail = async (
             service_type_name: item.service_type?.name ?? `Dịch vụ #${item.service_type_id}`,
             service_kind: item.service_type?.kind ?? 'Calibration',
             standard_code: item.service_type?.standard_code ?? null,
+            procedure_id: item.procedure_id ?? null,
+            procedure_name: item.procedure
+              ? `${item.procedure.service_type?.name || 'Quy trình'} (v${item.procedure.version})`
+              : null,
+            procedure_code: item.procedure?.service_type?.standard_code ?? null,
+            master_standard_id: item.master_standard_id ?? null,
+            master_standard_name: item.master_standard?.name ?? null,
+            master_standard_code: item.master_standard?.serial_number ?? null,
+            technical_note: item.technical_note ?? null,
             status: item.status,
             initial_inspection: insp
               ? {
@@ -887,7 +896,7 @@ export const createServiceRequest = async (
       preferred_date: rawPreferredDate ? rawPreferredDate.trim() : null,
       special_notes: rawSpecialNotes ? rawSpecialNotes.trim() : null,
       accessories_note: rawAccessoriesNote ? rawAccessoriesNote.trim() : null,
-      status: 'New',
+      status: 'PendingTechnicalReview',
     });
 
     const savedRequest = await serviceRequestRepo.save(serviceRequestEntity);
@@ -969,4 +978,174 @@ export const createServiceRequest = async (
 
   return persistRequest(dataSource.getRepository.bind(dataSource));
 };
+
+/**
+ * Gửi phiếu yêu cầu sang Trưởng phòng Kỹ thuật thẩm định (chuyển sang 'PendingTechnicalReview')
+ */
+export const submitForTechnicalAppraisal = async (
+  id: number,
+  actorId?: number,
+  note?: string,
+): Promise<ServiceRequestDetailResult> => {
+  const serviceRequestRepo = dataSource.getRepository(ServiceRequest);
+  const req = await serviceRequestRepo.findOne({
+    where: { id },
+    relations: { customer: true, items: true },
+  });
+
+  if (!req) {
+    throw new AppError('Phiếu yêu cầu không tồn tại.', 404, ERROR_CODES.NOT_FOUND);
+  }
+
+  if (req.status !== 'New' && req.status !== 'TechnicalRejected') {
+    throw new AppError(
+      `Không thể gửi thẩm định cho phiếu yêu cầu đang ở trạng thái "${req.status}".`,
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
+  }
+
+  if (!req.items || req.items.length === 0) {
+    throw new AppError('Phiếu yêu cầu không có thiết bị nào để thẩm định.', 400, ERROR_CODES.BAD_REQUEST);
+  }
+
+  req.status = 'PendingTechnicalReview';
+  if (note && note.trim()) {
+    const formatted = `[Gửi Kỹ thuật thẩm định: ${note.trim()}]`;
+    req.special_notes = req.special_notes ? `${req.special_notes}\n${formatted}` : formatted;
+  }
+
+  await serviceRequestRepo.save(req);
+  return getServiceRequestDetail(id);
+};
+
+/**
+ * Trưởng phòng Kỹ thuật thẩm định và gán Quy trình (Procedure) + Chuẩn đối chứng (Master Standard)
+ */
+export const reviewTechnicalAppraisal = async (
+  id: number,
+  input: ReviewTechnicalAppraisalInput,
+  reviewerId: number,
+): Promise<ServiceRequestDetailResult> => {
+  const serviceRequestRepo = dataSource.getRepository(ServiceRequest);
+  const itemRepo = dataSource.getRepository(ServiceRequestItem);
+
+  const req = await serviceRequestRepo.findOne({
+    where: { id },
+    relations: { customer: true, items: true },
+  });
+
+  if (!req) {
+    throw new AppError('Phiếu yêu cầu không tồn tại.', 404, ERROR_CODES.NOT_FOUND);
+  }
+
+  if (req.status !== 'PendingTechnicalReview') {
+    throw new AppError(
+      `Phiếu yêu cầu đang ở trạng thái "${req.status}". Chỉ có thể thẩm định khi đơn ở trạng thái "Chờ kỹ thuật thẩm định" (PendingTechnicalReview).`,
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
+  }
+
+  const { decision, technical_review_note, items } = input;
+
+  if (decision === 'Reject') {
+    req.status = 'TechnicalRejected';
+    req.technical_reviewed_by = reviewerId;
+    req.technical_reviewed_at = new Date();
+    req.technical_review_note = technical_review_note || 'Kỹ thuật từ chối yêu cầu do không khả thi/không đáp ứng chuẩn đo.';
+
+    if (req.items && req.items.length > 0) {
+      for (const item of req.items) {
+        item.status = 'TechnicalRejected';
+        await itemRepo.save(item);
+      }
+    }
+
+    await serviceRequestRepo.save(req);
+    return getServiceRequestDetail(id);
+  }
+
+  // Decision === 'Approve'
+  if (items && Array.isArray(items)) {
+    const itemMap = new Map(req.items.map((i) => [i.id, i]));
+    const procRepo = dataSource.getRepository(CalibrationProcedure);
+    const receivedItemIds = new Set<number>();
+
+    for (const itemInput of items) {
+      if (itemInput.service_request_item_id && itemMap.has(itemInput.service_request_item_id)) {
+        receivedItemIds.add(itemInput.service_request_item_id);
+        const targetItem = itemMap.get(itemInput.service_request_item_id)!;
+        let serviceTypeId = targetItem.service_type_id;
+
+        if (itemInput.procedure_id) {
+          const proc = await procRepo.findOne({ where: { id: itemInput.procedure_id } });
+          if (proc?.service_type_id) {
+            serviceTypeId = proc.service_type_id;
+          }
+        }
+
+        await itemRepo.update(targetItem.id, {
+          service_request_id: req.id,
+          service_type_id: serviceTypeId,
+          procedure_id: itemInput.procedure_id || null,
+          master_standard_id: itemInput.master_standard_id || null,
+          technical_note: itemInput.technical_note !== undefined ? itemInput.technical_note : targetItem.technical_note,
+          status: itemInput.feasibility_status === 'Rejected' ? 'TechnicalRejected' : 'TechnicallyApproved',
+        });
+      } else if (!itemInput.service_request_item_id && itemInput.device_id && itemInput.procedure_id) {
+        // Trưởng phòng Kỹ thuật bốc thêm Quy trình (SOP) cho thiết bị
+        const proc = await procRepo.findOne({ where: { id: itemInput.procedure_id } });
+        const serviceTypeId = proc?.service_type_id || itemInput.service_type_id || 1;
+
+        const insertRes = await itemRepo.insert({
+          service_request_id: req.id,
+          device_id: itemInput.device_id,
+          service_type_id: serviceTypeId,
+          procedure_id: itemInput.procedure_id,
+          master_standard_id: itemInput.master_standard_id || null,
+          technical_note: itemInput.technical_note || null,
+          status: itemInput.feasibility_status === 'Rejected' ? 'TechnicalRejected' : 'TechnicallyApproved',
+        });
+        const newId = insertRes.identifiers[0]?.id;
+        if (newId) receivedItemIds.add(newId);
+      }
+    }
+
+    // Xoá những hạng mục mà Kỹ thuật trưởng đã xoá khỏi danh sách thẩm định (nếu có)
+    for (const oldItem of req.items) {
+      if (!receivedItemIds.has(oldItem.id)) {
+        await itemRepo.delete(oldItem.id);
+      }
+    }
+  }
+
+  const hasApprovedItem = items && items.some((i) => i.feasibility_status === 'Approved');
+  req.status = hasApprovedItem ? 'TechnicallyApproved' : 'TechnicalRejected';
+  req.technical_reviewed_by = reviewerId;
+  req.technical_reviewed_at = new Date();
+  req.technical_review_note = technical_review_note || (hasApprovedItem ? 'Đã thẩm định và xác nhận phương án kỹ thuật khả thi.' : 'Không khả thi về mặt kỹ thuật.');
+
+  await serviceRequestRepo.save(req);
+  return getServiceRequestDetail(id);
+};
+
+/**
+ * Lấy danh sách các phiếu yêu cầu phục vụ màn hình Thẩm định kỹ thuật của Head of Tech
+ */
+export const listTechnicalAppraisals = async (statusFilter?: string): Promise<ServiceRequestSummary[]> => {
+  let customWhere: Record<string, unknown> | undefined;
+  if (statusFilter === 'pending') {
+    customWhere = { status: In(['PendingTechnicalReview', 'New']) };
+  } else if (statusFilter === 'approved') {
+    customWhere = { status: 'TechnicallyApproved' };
+  } else if (statusFilter === 'rejected') {
+    customWhere = { status: 'TechnicalRejected' };
+  } else {
+    customWhere = { status: In(['PendingTechnicalReview', 'New', 'TechnicallyApproved', 'TechnicalRejected']) };
+  }
+
+  return listServiceRequests(undefined, undefined, customWhere);
+};
+
 

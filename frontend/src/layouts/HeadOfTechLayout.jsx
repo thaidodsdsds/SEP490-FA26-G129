@@ -10,6 +10,7 @@ const links = [
     label: 'Điều phối',
     children: [
       { to: '/internal/head-of-tech', label: 'Dashboard Reviewer' },
+      { to: '/internal/head-of-tech/technical-appraisals', label: 'Thẩm định yêu cầu' },
       { to: '/internal/head-of-tech/work-orders', label: 'Work Order' },
       { to: '/internal/head-of-tech/assignments', label: 'Phân công thiết bị' },
     ],

@@ -66,6 +66,30 @@ function QuotationLineItemsTable({
                       {line.service_kind === 'Calibration' ? 'Hiệu chuẩn' : 'Kiểm định'}: {line.service_type_name}
                     </span>
                     <small>Mã hạng mục: #{line.service_request_item_id} · {line.standard_code}</small>
+                    {line.procedure_name && (
+                      <span
+                        style={{
+                          marginTop: '4px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          background: '#f0fdf4',
+                          color: '#166534',
+                          border: '1px solid #bbf7d0',
+                          borderRadius: '4px',
+                          padding: '2px 6px',
+                          fontSize: '0.74rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        ✓ Quy trình: {line.procedure_name}
+                        {line.master_standard_name && (
+                          <span style={{ color: '#0369a1', marginLeft: '4px' }}>
+                            · Chuẩn: {line.master_standard_name}
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </div>
                 </div>
 

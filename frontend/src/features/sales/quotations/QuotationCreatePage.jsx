@@ -16,6 +16,9 @@ import ServiceRequestSelectorStep from './components/ServiceRequestSelectorStep.
 import './quotations.css';
 
 const NON_QUOTABLE_STATUSES = new Set([
+  'New',
+  'PendingTechnicalReview',
+  'TechnicalRejected',
   'Quoted',
   'Confirmed',
   'InProgress',
@@ -53,7 +56,8 @@ const normalizeServiceRequest = (rawRequest) => {
       const serviceName = item.service_type_name || `Dịch vụ #${item.service_type_id}`;
       const deviceName = item.device_name || `Thiết bị #${item.device_id}`;
       const modelPart = [item.manufacturer, item.model].filter(Boolean).join(' ');
-      const standardPart = item.standard_code ? ` theo ${item.standard_code}` : '';
+      const standardPart = item.procedure_code || item.standard_code ? ` theo ${item.procedure_code || item.standard_code}` : '';
+      const masterStandardPart = item.master_standard_name ? ` (Chuẩn: ${item.master_standard_name})` : '';
 
       return {
         service_request_item_id: itemId,
@@ -67,9 +71,16 @@ const normalizeServiceRequest = (rawRequest) => {
         service_type_name: serviceName,
         service_kind: item.service_kind || 'Calibration',
         standard_code: item.standard_code || 'Quy trình ISOCAL',
+        procedure_id: item.procedure_id,
+        procedure_name: item.procedure_name,
+        procedure_code: item.procedure_code,
+        master_standard_id: item.master_standard_id,
+        master_standard_name: item.master_standard_name,
+        technical_note: item.technical_note,
+        status: item.status,
         default_description:
           item.default_description
-          || `${serviceName} - ${deviceName}${modelPart ? ` (${modelPart})` : ''}${standardPart}`,
+          || `${serviceName} - ${deviceName}${modelPart ? ` (${modelPart})` : ''}${standardPart}${masterStandardPart}`,
         suggested_unit_price: item.suggested_unit_price ?? 1000000,
       };
     }),
@@ -99,6 +110,12 @@ const buildLineItemsFromRequest = (serviceRequest) => {
       service_type_name: item.service_type_name,
       service_kind: item.service_kind,
       standard_code: item.standard_code,
+      procedure_id: item.procedure_id,
+      procedure_name: item.procedure_name,
+      procedure_code: item.procedure_code,
+      master_standard_id: item.master_standard_id,
+      master_standard_name: item.master_standard_name,
+      technical_note: item.technical_note,
       description: savedLine?.description ?? item.default_description,
       unit_price: savedLine?.unit_price ?? item.suggested_unit_price,
       discount_amount: savedLine?.discount_amount ?? 0,
@@ -180,7 +197,7 @@ function QuotationCreatePage() {
           : null;
         const firstQuotable = normalizedList.find(
           (req) =>
-            req.status === 'New'
+            req.status === 'TechnicallyApproved'
             || req.latest_quotation?.status === 'Draft'
             || req.latest_quotation?.status === 'Rejected',
         );
@@ -502,15 +519,43 @@ function QuotationCreatePage() {
       />
 
       {lockedQuotation && !createdQuotation && (
-        <div className="qt-demo-banner" role="status">
+        <div className="qt-demo-banner" role="status" style={{ background: '#fef2f2', borderColor: '#fca5a5', color: '#991b1b' }}>
           <span aria-hidden="true">🔒</span>
           <p>
-            <strong>Đơn đã gửi báo giá ({lockedQuotation.quotation_code} · {lockedQuotation.status}):</strong>{' '}
-            Phiếu yêu cầu <b>{selectedRequest?.request_code}</b> hiện đã có báo giá hiệu lực
-            {lockedQuotation.total_amount !== undefined
-              ? ` với tổng tiền ${formatCurrency(lockedQuotation.total_amount)}`
-              : ''}
-            . Hệ thống đã khóa tạo trùng bản ghi mới — chỉ mở lập lại báo giá khi báo giá hiện tại bị khách hàng <b>Rejected</b>.
+            <strong>
+              {selectedRequest?.status === 'PendingTechnicalReview'
+                ? 'Đang chờ Thẩm định Kỹ thuật (ISO 17025 Clause 7.1):'
+                : selectedRequest?.status === 'TechnicalRejected'
+                ? 'Kỹ thuật từ chối nhận hiệu chuẩn:'
+                : selectedRequest?.status === 'New'
+                ? 'Chưa thẩm định kỹ thuật (ISO 17025 Clause 7.1):'
+                : `Đơn đã có báo giá (${lockedQuotation.quotation_code} · ${lockedQuotation.status}):`}
+            </strong>{' '}
+            {selectedRequest?.status === 'PendingTechnicalReview' ? (
+              <span>Phiếu yêu cầu <b>{selectedRequest?.request_code}</b> đang chờ Trưởng phòng Kỹ thuật thẩm định năng lực và chỉ định quy trình, chuẩn đo lường. Chưa thể tạo báo giá.</span>
+            ) : selectedRequest?.status === 'TechnicalRejected' ? (
+              <span>Phiếu yêu cầu <b>{selectedRequest?.request_code}</b> đã bị Trưởng phòng Kỹ thuật từ chối tiếp nhận do phòng Lab không đủ năng lực đo lường. Không thể lập báo giá.</span>
+            ) : selectedRequest?.status === 'New' ? (
+              <span>Phiếu yêu cầu <b>{selectedRequest?.request_code}</b> cần được gửi sang Trưởng phòng Kỹ thuật thẩm định và phê duyệt khả thi trước khi lập báo giá.</span>
+            ) : (
+              <span>
+                Phiếu yêu cầu <b>{selectedRequest?.request_code}</b> hiện đã có báo giá hiệu lực
+                {lockedQuotation.total_amount !== undefined
+                  ? ` với tổng tiền ${formatCurrency(lockedQuotation.total_amount)}`
+                  : ''}
+                . Hệ thống đã khóa tạo trùng bản ghi mới — chỉ mở lập lại báo giá khi báo giá hiện tại bị khách hàng <b>Rejected</b>.
+              </span>
+            )}
+          </p>
+        </div>
+      )}
+
+      {selectedRequest?.status === 'TechnicallyApproved' && !activeDraftQuotation && !lockedQuotation && !createdQuotation && (
+        <div className="qt-demo-banner" role="status" style={{ background: '#f0fdf4', borderColor: '#bbf7d0', color: '#166534' }}>
+          <span aria-hidden="true">✓</span>
+          <p>
+            <strong>Đã thẩm định kỹ thuật thành công (ISO/IEC 17025 Clause 7.1):</strong>{' '}
+            Trưởng phòng Kỹ thuật đã phê duyệt tính khả thi, chỉ định quy trình và chuẩn đối chứng cho các thiết bị trong phiếu <b>{selectedRequest?.request_code}</b>. Bạn có thể tiến hành định giá và lập báo giá bên dưới.
           </p>
         </div>
       )}
