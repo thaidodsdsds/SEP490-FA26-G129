@@ -17,6 +17,8 @@ import {
   TechnicianSignedDetailsCard,
 } from './TechnicianDigitalSignatureModal.jsx';
 import TechnicianInspectionConsentBox from './TechnicianInspectionConsentBox.jsx';
+import axios from 'axios';
+import { openSealPdfApi } from '../../services/seal-service.js';
 import './operations.css';
 
 const getTasksCacheKey = (userId) => `isocal_tech_tasks_v4_u_${userId || 'guest'}`;
@@ -704,6 +706,9 @@ function TechnicianPage() {
               signatureProvider: sig?.provider || t.signatureProvider || 'ISOCAL-PKI-SHA256',
               signatureNote: sig?.signature_metadata?.note || t.signatureNote,
               digital_signature: sig,
+              certificate: saved.certificate || t.certificate || null,
+              seal_id: saved.certificate?.seal_id || t.seal_id || null,
+              seal_code: saved.certificate?.seal_code || t.seal_code || null,
               steps: saved.steps?.length ? saved.steps : t.steps,
               measurements: saved.test_points?.length ? saved.test_points : t.measurements,
               pendingSync: false,
@@ -720,7 +725,7 @@ function TechnicianPage() {
 
       setNotice(
         submitFinal
-          ? '✓ Đã ký số điện tử (SHA-256) và lưu toàn bộ biên bản vào CSDL thành công!'
+          ? '✓ Đã ký số điện tử (SHA-256), tự động phát hành Giấy chứng nhận và gửi link kết quả trực tiếp tới email khách hàng!'
           : '✓ Đã lưu tiến độ thực hiện quy trình kỹ thuật và kết quả điểm đo vào hệ thống.',
       );
     } catch (err) {
@@ -730,6 +735,31 @@ function TechnicianPage() {
       );
     } finally {
       setIsSavingRecord(false);
+    }
+  };
+
+  const handlePrintSeal = async (task) => {
+    try {
+      setNotice('⏳ Đang chuẩn bị tem kiểm định để in...');
+      let sealId = task?.seal_id || task?.certificate?.seal_id;
+      if (!sealId) {
+        const res = await axios.get('/api/v1/seals', { params: { limit: 20 } });
+        const matched = res.data?.data?.items?.find(
+          (s) =>
+            Number(s.certificate_id) === Number(task?.certificate?.id) ||
+            (task?.device_id && Number(s.device_id) === Number(task?.device_id)) ||
+            (task?.serial && s.serial_number === task?.serial),
+        );
+        if (matched) sealId = matched.id;
+      }
+      if (sealId) {
+        await openSealPdfApi(sealId);
+        setNotice('✓ Đã mở bản in Tem kiểm định (kèm mã QR tra cứu) trong tab mới.');
+      } else {
+        setNotice('Chưa tìm thấy tem kiểm định được cấp cho thiết bị này.');
+      }
+    } catch (err) {
+      setNotice('Lỗi khi mở bản in tem: ' + (err.message || 'Thử lại sau.'));
     }
   };
 
@@ -1985,20 +2015,41 @@ function TechnicianPage() {
                   </span>
                 </div>
 
-                <button
-                  className="button button-primary"
-                  disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
-                  onClick={handleSignAndSubmit}
-                  type="button"
-                >
-                  {selectedTask.review_status === 'Rejected'
-                    ? '✍ Ký số & Nộp lại'
-                    : isSubmittedLocked
-                      ? '✓ Đã trình soát xét'
-                      : effectiveOnline
-                        ? '✍ Ký số & Trình duyệt'
-                        : '✍ Ký số & Lưu ngoại tuyến'}
-                </button>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  {isSubmittedLocked && (
+                    <button
+                      className="button button-secondary"
+                      onClick={() => handlePrintSeal(selectedTask)}
+                      style={{
+                        background: '#f0fdf4',
+                        color: '#166534',
+                        borderColor: '#86efac',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                      title="In Tem hiệu chuẩn QR để dán trực tiếp lên thiết bị/máy"
+                      type="button"
+                    >
+                      🏷️ In Tem Kiểm Định (Dán máy)
+                    </button>
+                  )}
+                  <button
+                    className="button button-primary"
+                    disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
+                    onClick={handleSignAndSubmit}
+                    type="button"
+                  >
+                    {selectedTask.review_status === 'Rejected'
+                      ? '✍ Ký số & Nộp lại'
+                      : isSubmittedLocked
+                        ? '✓ Đã hoàn tất'
+                        : effectiveOnline
+                          ? '✍ Ký số & Hoàn tất'
+                          : '✍ Ký số & Lưu ngoại tuyến'}
+                  </button>
+                </div>
               </div>
 
               <TechnicianSignedDetailsCard
@@ -2020,18 +2071,36 @@ function TechnicianPage() {
                       {selectedTask.measurements.length} điểm đo
                     </small>
                   </div>
-                  <button
-                    className="button button-primary mobile-sign-btn"
-                    disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
-                    onClick={handleSignAndSubmit}
-                    type="button"
-                  >
-                    {selectedTask.review_status === 'Rejected'
-                      ? 'Ký & Nộp lại'
-                      : isSubmittedLocked
-                        ? '✓ Đã trình'
-                        : 'Ký số & Trình'}
-                  </button>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    {isSubmittedLocked && (
+                      <button
+                        className="button button-secondary mobile-sign-btn"
+                        onClick={() => handlePrintSeal(selectedTask)}
+                        style={{
+                          background: '#f0fdf4',
+                          color: '#166534',
+                          borderColor: '#86efac',
+                          fontWeight: 700,
+                          padding: '0 10px',
+                        }}
+                        type="button"
+                      >
+                        🏷️ In Tem
+                      </button>
+                    )}
+                    <button
+                      className="button button-primary mobile-sign-btn"
+                      disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
+                      onClick={handleSignAndSubmit}
+                      type="button"
+                    >
+                      {selectedTask.review_status === 'Rejected'
+                        ? 'Ký & Nộp lại'
+                        : isSubmittedLocked
+                          ? '✓ Đã hoàn tất'
+                          : 'Ký số & Nộp'}
+                    </button>
+                  </div>
                 </div>
               )}
             </section>

@@ -70,6 +70,7 @@ import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.jsx';
 import SealVerificationPage from '../features/public/SealVerificationPage.jsx';
 import PublicQuotationPage from '../features/public/PublicQuotationPage.jsx';
 import PublicContractSignPage from '../features/public/PublicContractSignPage.jsx';
+import PublicCertificatePage from '../features/public/PublicCertificatePage.jsx';
 import ProfilePage from '../features/profile/ProfilePage.jsx';
 import DeviceListPage from '../features/devices/DeviceListPage.jsx';
 import DeviceDetailPage from '../features/devices/DeviceDetailPage.jsx';
@@ -90,7 +91,11 @@ const publicRoutes = [
   { path: '/verify/:sealCode', element: <SealVerificationPage /> },
   // Khách hàng thao tác trực tiếp qua Email Link (Không cần đăng nhập)
   { path: '/public/quotations/:token', element: <PublicQuotationPage /> },
+  { path: '/quotations/:token', element: <PublicQuotationPage /> },
   { path: '/public/contracts/:token', element: <PublicContractSignPage /> },
+  { path: '/contracts/:token', element: <PublicContractSignPage /> },
+  { path: '/public/certificates/:token', element: <PublicCertificatePage /> },
+  { path: '/certificates/:token', element: <PublicCertificatePage /> },
   {
     path: '/',
     element: <PublicLayout />,
