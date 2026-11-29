@@ -1,0 +1,130 @@
+.digi-stamp-container {
+  display: inline-block;
+  margin: 6px 0;
+  max-width: 320px;
+  width: 100%;
+}
+
+.digi-stamp-box {
+  background: #f8fafc;
+  border: 1.5px solid #2563eb;
+  border-radius: 6px;
+  padding: 8px 10px;
+  position: relative;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.08);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  text-align: left;
+}
+
+.digi-stamp-box.company {
+  border-color: #1e40af;
+  background: #eff6ff;
+}
+
+.digi-stamp-box.customer {
+  border-color: #059669;
+  background: #f0fdf4;
+}
+
+.digi-stamp-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px dashed #cbd5e1;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.digi-stamp-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #059669;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.digi-stamp-box.company .digi-stamp-badge {
+  background: #1e40af;
+}
+
+.digi-stamp-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #0f172a;
+}
+
+.digi-stamp-subtitle {
+  font-size: 0.58rem;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 1px;
+}
+
+.digi-stamp-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.25;
+}
+
+.digi-stamp-row {
+  display: flex;
+  font-size: 0.68rem;
+  color: #334155;
+}
+
+.digi-stamp-label {
+  color: #64748b;
+  min-width: 68px;
+  flex-shrink: 0;
+  font-size: 0.64rem;
+}
+
+.digi-stamp-value {
+  font-weight: 600;
+  color: #1e293b;
+  word-break: break-word;
+}
+
+.digi-stamp-signer {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #1e3a8a;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.digi-stamp-box.customer .digi-stamp-signer {
+  color: #065f46;
+}
+
+.digi-stamp-hash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.6rem;
+  color: #475569;
+}
+
+.digi-stamp-footer {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.58rem;
+  color: #64748b;
+}
+
+.digi-stamp-ca {
+  color: #059669;
+  font-weight: 700;
+}

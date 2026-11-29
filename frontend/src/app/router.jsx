@@ -68,6 +68,8 @@ import { RegisterPage } from '../features/auth/RegisterPage.jsx';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.jsx';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.jsx';
 import SealVerificationPage from '../features/public/SealVerificationPage.jsx';
+import PublicQuotationPage from '../features/public/PublicQuotationPage.jsx';
+import PublicContractSignPage from '../features/public/PublicContractSignPage.jsx';
 import ProfilePage from '../features/profile/ProfilePage.jsx';
 import DeviceListPage from '../features/devices/DeviceListPage.jsx';
 import DeviceDetailPage from '../features/devices/DeviceDetailPage.jsx';
@@ -86,6 +88,9 @@ const publicRoutes = [
   // Public Seal Verification — khớp URL QR được sinh trên tem/sticker
   { path: '/verify', element: <SealVerificationPage /> },
   { path: '/verify/:sealCode', element: <SealVerificationPage /> },
+  // Khách hàng thao tác trực tiếp qua Email Link (Không cần đăng nhập)
+  { path: '/public/quotations/:token', element: <PublicQuotationPage /> },
+  { path: '/public/contracts/:token', element: <PublicContractSignPage /> },
   {
     path: '/',
     element: <PublicLayout />,

@@ -20,7 +20,7 @@ export type ServiceRequestLocationType = (typeof ALLOWED_LOCATION_TYPES)[number]
 
 export interface CreateServiceRequestItemInput {
   device_id: number;
-  service_type_id: number;
+  service_type_id?: number;
 }
 
 export interface CreateServiceRequestAttachmentInput {
@@ -648,8 +648,35 @@ export const updateServiceRequest = async (
       throw new AppError('Tất cả thiết bị phải thuộc về khách hàng sở hữu.', 400, ERROR_CODES.VALIDATION_ERROR);
     }
 
-    const uniqueServiceTypeIds = [...new Set(input.items.map((item) => item.service_type_id))];
     const serviceTypeRepo = dataSource.getRepository(ServiceType);
+    const itemsNeedingServiceType = input.items.filter((item) => !item.service_type_id);
+    if (itemsNeedingServiceType.length > 0) {
+      const defaultCalibService = (await serviceTypeRepo.findOne({
+        where: { status: 'Active', kind: 'Calibration' },
+        order: { id: 'ASC' },
+      })) || (await serviceTypeRepo.findOne({
+        where: { status: 'Active' },
+        order: { id: 'ASC' },
+      }));
+
+      const defaultVerifService = (await serviceTypeRepo.findOne({
+        where: { status: 'Active', kind: 'Verification' },
+        order: { id: 'ASC' },
+      })) || defaultCalibService;
+
+      const fallbackCalibId = defaultCalibService?.id || 1;
+      const fallbackVerifId = defaultVerifService?.id || fallbackCalibId;
+
+      const deviceMap = new Map(devices.map((d) => [d.id, d]));
+      for (const item of input.items) {
+        if (!item.service_type_id) {
+          const dev = deviceMap.get(item.device_id);
+          item.service_type_id = dev?.is_group2 ? fallbackVerifId : fallbackCalibId;
+        }
+      }
+    }
+
+    const uniqueServiceTypeIds = [...new Set(input.items.map((item) => item.service_type_id!))];
     const serviceTypes = await serviceTypeRepo.find({
       relations: { calibration_procedures: true },
       where: { id: In(uniqueServiceTypeIds) },
@@ -670,7 +697,7 @@ export const updateServiceRequest = async (
     const serviceTypeMap = new Map(serviceTypes.map((st) => [st.id, st]));
     for (const item of input.items) {
       const dev = deviceMap.get(item.device_id);
-      const st = serviceTypeMap.get(item.service_type_id);
+      const st = serviceTypeMap.get(item.service_type_id!);
       if (dev?.is_group2 && st?.kind !== 'Verification') {
         throw new AppError(
           `Thiết bị "${dev.name}" thuộc phương tiện đo nhóm 2, bắt buộc phải chọn dịch vụ Kiểm định (Verification).`,
@@ -688,7 +715,7 @@ export const updateServiceRequest = async (
       itemRepo.create({
         service_request_id: req.id,
         device_id: item.device_id,
-        service_type_id: item.service_type_id,
+        service_type_id: item.service_type_id!,
         status: 'Pending',
       }),
     );
@@ -799,9 +826,39 @@ export const createServiceRequest = async (
     );
   }
 
-  // 3. Kiểm tra tất cả loại dịch vụ tồn tại, đang Active và có quy trình kỹ thuật Active
-  const uniqueServiceTypeIds = [...new Set(items.map((item) => item.service_type_id))];
+  const deviceMap = new Map(devices.map((d) => [d.id, d]));
   const serviceTypeRepo = dataSource.getRepository(ServiceType);
+
+  // 3. Nếu có item chưa có service_type_id (do Sale chỉ chọn thiết bị, để Trưởng phòng Kỹ thuật gán SOP),
+  // tự động gán loại dịch vụ mặc định theo nhóm thiết bị (Nhóm 2: Verification, thông thường: Calibration)
+  const itemsNeedingServiceType = items.filter((item) => !item.service_type_id);
+  if (itemsNeedingServiceType.length > 0) {
+    const defaultCalibService = (await serviceTypeRepo.findOne({
+      where: { status: 'Active', kind: 'Calibration' },
+      order: { id: 'ASC' },
+    })) || (await serviceTypeRepo.findOne({
+      where: { status: 'Active' },
+      order: { id: 'ASC' },
+    }));
+
+    const defaultVerifService = (await serviceTypeRepo.findOne({
+      where: { status: 'Active', kind: 'Verification' },
+      order: { id: 'ASC' },
+    })) || defaultCalibService;
+
+    const fallbackCalibId = defaultCalibService?.id || 1;
+    const fallbackVerifId = defaultVerifService?.id || fallbackCalibId;
+
+    for (const item of items) {
+      if (!item.service_type_id) {
+        const dev = deviceMap.get(item.device_id);
+        item.service_type_id = dev?.is_group2 ? fallbackVerifId : fallbackCalibId;
+      }
+    }
+  }
+
+  // 3.1. Kiểm tra tất cả loại dịch vụ tồn tại, đang Active và có quy trình kỹ thuật Active
+  const uniqueServiceTypeIds = [...new Set(items.map((item) => item.service_type_id!))];
   const serviceTypes = await serviceTypeRepo.find({
     select: {
       id: true,
@@ -858,12 +915,11 @@ export const createServiceRequest = async (
     );
   }
 
-  // 3.1. Ràng buộc thiết bị nhóm 2 (is_group2) chỉ được chọn dịch vụ Kiểm định (Verification)
-  const deviceMap = new Map(devices.map((d) => [d.id, d]));
+  // 3.2. Ràng buộc thiết bị nhóm 2 (is_group2) chỉ được chọn dịch vụ Kiểm định (Verification)
   const serviceTypeMap = new Map(serviceTypes.map((st) => [st.id, st]));
   for (const item of items) {
     const dev = deviceMap.get(item.device_id);
-    const st = serviceTypeMap.get(item.service_type_id);
+    const st = serviceTypeMap.get(item.service_type_id!);
     if (dev?.is_group2 && st?.kind !== 'Verification') {
       throw new AppError(
         `Thiết bị "${dev.name}" thuộc phương tiện đo nhóm 2, bắt buộc phải chọn dịch vụ Kiểm định (Verification).`,

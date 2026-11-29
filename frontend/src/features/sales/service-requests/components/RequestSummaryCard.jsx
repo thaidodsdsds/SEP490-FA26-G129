@@ -1,28 +1,19 @@
-import { KIND_LABELS } from '../constants.js';
-
 function RequestSummaryCard({
   selectedCustomer,
   locationType,
   selectedDevices,
-  selectedServices,
-  serviceTypesById,
-  selectedItemCount,
   canSubmit,
   submittingRequest,
   formError,
-  onRemoveServiceFromDevice,
+  onRemoveDevice,
 }) {
-  const allDevicesHaveService =
-    selectedDevices.length > 0
-    && selectedDevices.every((device) => (selectedServices[device.id] || []).length > 0);
-
   return (
     <section className="sr-card sr-review-card" aria-labelledby="sr-review-heading">
       <div className="sr-section-heading">
         <span className="sr-step">3</span>
         <div>
           <h2 id="sr-review-heading">Kiểm tra & xác nhận tạo phiếu</h2>
-          <p>Rà soát danh sách thiết bị và dịch vụ hợp lệ trước khi lưu vào hệ thống.</p>
+          <p>Rà soát danh sách thiết bị yêu cầu trước khi chuyển sang bước thẩm định kỹ thuật.</p>
         </div>
       </div>
 
@@ -36,54 +27,58 @@ function RequestSummaryCard({
           <strong>{selectedDevices.length} thiết bị</strong>
         </div>
         <div>
-          <span>Tổng hạng mục dịch vụ</span>
-          <strong>{selectedItemCount} dịch vụ</strong>
-        </div>
-        <div>
           <span>Hình thức thực hiện</span>
           <strong>{locationType === 'In-lab' ? 'Tại phòng Lab (In-lab)' : 'Tại hiện trường (On-site)'}</strong>
+        </div>
+        <div>
+          <span>Quy trình kỹ thuật (SOP)</span>
+          <strong style={{ color: '#2563eb' }}>Trưởng phòng KT thẩm định</strong>
         </div>
       </div>
 
       {selectedDevices.length > 0 && (
         <div className="sr-selected-breakdown">
-          <span className="sr-summary-label">CHI TIẾT HẠNG MỤC ĐÃ CHỌN</span>
+          <span className="sr-summary-label">DANH SÁCH THIẾT BỊ ĐÃ CHỌN ({selectedDevices.length})</span>
           <div className="sr-breakdown-list">
-            {selectedDevices.map((device) => {
-              const serviceIds = selectedServices[device.id] || [];
-              return (
-                <div className="sr-breakdown-item" key={device.id}>
-                  <div className="sr-breakdown-device">
-                    <strong>{device.name}</strong>
-                    <small>Mã: {device.internal_code}{device.serial_number ? ` · S/N: ${device.serial_number}` : ''}</small>
-                  </div>
-                  <div className="sr-breakdown-services">
-                    {serviceIds.length === 0 ? (
-                      <span className="sr-breakdown-missing">Chưa chọn dịch vụ nào cho thiết bị này</span>
-                    ) : (
-                      serviceIds.map((serviceId) => {
-                        const service = serviceTypesById.get(serviceId);
-                        if (!service) return null;
-                        return (
-                          <span className="sr-selected-chip" key={serviceId}>
-                            <span>
-                              {service.name} ({KIND_LABELS[service.kind] || service.kind})
-                            </span>
-                            <button
-                              aria-label={`Bỏ dịch vụ ${service.name}`}
-                              onClick={() => onRemoveServiceFromDevice(device.id, serviceId)}
-                              type="button"
-                            >
-                              ×
-                            </button>
-                          </span>
-                        );
-                      })
+            {selectedDevices.map((device) => (
+              <div className="sr-breakdown-item" key={device.id}>
+                <div className="sr-breakdown-device">
+                  <strong>
+                    {device.name}
+                    {device.is_group2 && (
+                      <span
+                        className="sr-kind-tag"
+                        style={{
+                          marginLeft: '6px',
+                          background: '#fef3c7',
+                          color: '#92400e',
+                          borderColor: '#fde68a',
+                          fontSize: '0.7rem',
+                        }}
+                      >
+                        ⚖ Nhóm 2 (Bắt buộc KĐ)
+                      </span>
                     )}
-                  </div>
+                  </strong>
+                  <small>
+                    {[device.manufacturer, device.model].filter(Boolean).join(' · ') || 'Chưa có model'}
+                    {device.serial_number ? ` · S/N: ${device.serial_number}` : ''} · Mã: {device.internal_code}
+                  </small>
                 </div>
-              );
-            })}
+                <div className="sr-breakdown-services">
+                  <span className="sr-selected-chip">
+                    <span>Đã chọn thiết bị</span>
+                    <button
+                      aria-label={`Bỏ chọn thiết bị ${device.name}`}
+                      onClick={() => onRemoveDevice(device.id)}
+                      type="button"
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -95,11 +90,7 @@ function RequestSummaryCard({
         </li>
         <li className={selectedDevices.length > 0 ? 'passed' : ''}>
           <span aria-hidden="true">{selectedDevices.length > 0 ? '✓' : '○'}</span>
-          Đã chọn ít nhất một thiết bị đo lường
-        </li>
-        <li className={allDevicesHaveService ? 'passed' : ''}>
-          <span aria-hidden="true">{allDevicesHaveService ? '✓' : '○'}</span>
-          Mỗi thiết bị đã chọn đều gắn ít nhất một dịch vụ đang Active và có quy trình Active
+          Đã chọn ít nhất một thiết bị đo lường ({selectedDevices.length} thiết bị)
         </li>
       </ul>
 
@@ -111,7 +102,7 @@ function RequestSummaryCard({
 
       <div className="sr-submit-row">
         <span>
-          Phiếu yêu cầu sẽ được lưu vào hệ thống ở trạng thái <strong>New</strong> để chuyển sang bước lập báo giá.
+          Phiếu yêu cầu sẽ được chuyển đến <strong>Trưởng phòng Kỹ thuật</strong> để thẩm định tính khả thi và gán Quy trình chuẩn (SOP).
         </span>
         <button
           className="button button-primary"

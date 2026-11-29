@@ -11,6 +11,9 @@ import {
   WorkOrder,
 } from '../../database/entities.js';
 import { formatQuotationCode } from '../quotations/quotations.service.js';
+import { createPublicToken } from '../public/public-token.service.js';
+import { sendContractForSigningEmail } from '../../common/emailService.js';
+import env from '../../config/env.js';
 import {
   COMPANY_SIGNATURE_PURPOSE,
   CUSTOMER_SIGNATURE_PURPOSE,
@@ -37,7 +40,7 @@ export const EDITABLE_STATUSES = ['Draft', 'PendingApproval'] as const;
  * contract_id, quotation_id, status). Việc phân công KTV được thực hiện sau
  * ở màn hình Head of Tech.
  */
-const ensureWorkOrderForContract = async (
+export const ensureWorkOrderForContract = async (
   manager: EntityManager,
   contract: Contract,
 ): Promise<void> => {
@@ -168,6 +171,7 @@ export interface ContractDetail extends ContractSummary {
   rejected_at: Date | null;
   draft_file_url: string | null;
   signed_file_url: string | null;
+  public_sign_url?: string;
   items: ContractItemResult[];
   signatures: ContractSignatureInfo[];
   can_edit: boolean;
@@ -342,7 +346,7 @@ const mapItem = (item: ContractItem): ContractItemResult => ({
   quotation_line_item_id: item.quotation_line_item_id ?? null,
 });
 
-const mapContract = (
+export const mapContract = (
   contract: Contract,
   actor?: ContractActor,
   signatures: ContractSignatureInfo[] = [],
@@ -409,6 +413,7 @@ const mapContract = (
     rejected_at: contract.rejected_at ?? null,
     draft_file_url: contract.draft_file_url ?? null,
     signed_file_url: contract.signed_file_url ?? null,
+    public_sign_url: `${env.frontendUrl}/public/contracts/${createPublicToken('contract', contract.id, contract.customer_id)}`,
     created_at: contract.created_at,
     items: [...(contract.items ?? [])]
       .sort((left, right) => left.line_no - right.line_no)
@@ -436,7 +441,7 @@ const mapContract = (
   };
 };
 
-const findContractOrFail = async (
+export const findContractOrFail = async (
   id: number,
   customerIdFilter?: number,
 ): Promise<Contract> => {
@@ -1127,7 +1132,29 @@ export const approveContract = async (
     await manager.getRepository(Contract).save(contract);
   });
 
+  void triggerContractEmailSafely(id);
+
   return getContractDetail(id, actor);
+};
+
+export const triggerContractEmailSafely = async (contractId: number): Promise<void> => {
+  try {
+    const contract = await findContractOrFail(contractId);
+    const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
+    const token = createPublicToken('contract', contract.id, contract.customer_id);
+    const signUrl = `${env.frontendUrl}/public/contracts/${token}`;
+
+    await sendContractForSigningEmail({
+      to: targetEmail,
+      fullName: contract.party_a_name,
+      contractCode: contract.contract_code,
+      contractTitle: contract.title,
+      totalAmount: contract.total_amount,
+      signUrl,
+    });
+  } catch (err) {
+    console.error(`[triggerContractEmailSafely] Error sending contract sign email for #${contractId}:`, err);
+  }
 };
 
 /**
