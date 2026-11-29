@@ -234,6 +234,45 @@ function QuotationDetailPage({ role = 'sales' }) {
     }
   };
 
+  const [sharing, setSharing] = useState(false);
+
+  const handleCopyShareLink = async () => {
+    setSharing(true);
+    try {
+      const res = await fetch(`/api/v1/public/staff/quotations/${quotation.id}/share-link`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Không thể lấy link chia sẻ.');
+      await navigator.clipboard.writeText(data.data.share_url);
+      showToast('Đã sao chép link báo giá trực tuyến gửi khách hàng (không cần đăng nhập)!');
+    } catch (err) {
+      alert(`Lỗi: ${err.message}`);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const handleSendEmail = async () => {
+    if (!window.confirm(`Gửi email thông báo báo giá kèm link duyệt trực tuyến tới khách hàng ${quotation.customer?.company_name}?`)) {
+      return;
+    }
+    setSharing(true);
+    try {
+      const res = await fetch(`/api/v1/public/staff/quotations/${quotation.id}/send-email`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Không thể gửi email.');
+      showToast(data.data?.message || 'Đã gửi email báo giá thành công!');
+    } catch (err) {
+      alert(`Lỗi: ${err.message}`);
+    } finally {
+      setSharing(false);
+    }
+  };
+
   const backLink = isSales
     ? (quotation?.service_request_id ? `/internal/sales/service-requests/${quotation.service_request_id}` : '/internal/sales/service-requests')
     : (quotation?.service_request_id ? `/internal/customer/service-requests/${quotation.service_request_id}` : '/internal/customer/service-requests');
@@ -362,6 +401,56 @@ function QuotationDetailPage({ role = 'sales' }) {
                   ✕ Yêu cầu Sales chỉnh sửa
                 </button>
               )}
+            </>
+          )}
+
+          {isSales && (quotation.status === 'Sent' || quotation.status === 'Approved') && (
+            <>
+              <button
+                className="button button-secondary"
+                disabled={sharing}
+                onClick={handleCopyShareLink}
+                style={{ borderColor: '#2563eb', color: '#1d4ed8' }}
+                type="button"
+                title="Sao chép liên kết trực tuyến để khách hàng xem và duyệt không cần đăng nhập"
+              >
+                🔗 Sao chép link gửi khách
+              </button>
+              <button
+                className="button button-secondary"
+                disabled={sharing}
+                onClick={handleSendEmail}
+                style={{ borderColor: '#059669', color: '#047857' }}
+                type="button"
+                title="Gửi email thông báo kèm link duyệt trực tuyến tới email khách hàng"
+              >
+                📧 Gửi email cho khách
+              </button>
+            </>
+          )}
+
+          {quotation.public_view_url && (
+            <>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => {
+                  navigator.clipboard.writeText(quotation.public_view_url);
+                  showToast('Đã sao chép liên kết duyệt báo giá vào bộ nhớ tạm!');
+                }}
+                title="Sao chép liên kết gửi cho Khách hàng phê duyệt trực tuyến"
+              >
+                📋 Sao chép link gửi khách
+              </button>
+              <a
+                href={quotation.public_view_url}
+                target="_blank"
+                rel="noreferrer"
+                className="button button-primary"
+                style={{ background: '#2563eb' }}
+              >
+                🔗 Mở trang khách duyệt ↗
+              </a>
             </>
           )}
 
