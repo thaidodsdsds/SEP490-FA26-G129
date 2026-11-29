@@ -541,3 +541,47 @@ export const sendContractSigningOTPEmail = async ({
   }
 };
 
+/**
+ * Gửi email thông báo Chứng nhận / Kết quả hiệu chuẩn kèm link xem công khai
+ */
+export const sendCertificateNotificationEmail = async ({
+  to,
+  fullName,
+  certificateNo,
+  deviceName,
+  certUrl,
+}: {
+  to: string;
+  fullName?: string;
+  certificateNo: string;
+  deviceName?: string;
+  certUrl: string;
+}): Promise<{ sent: boolean }> => {
+  const transporter = getMailTransporter();
+
+  console.log(`\n======================================================`);
+  console.log(`[Email] Link Chứng nhận cho ${to} (${certificateNo}): ${certUrl}`);
+  console.log(`======================================================\n`);
+
+  if (!transporter) {
+    console.warn(`[EmailService] ⚠ Chưa cấu hình SMTP (SMTP_USER/SMTP_PASS), bỏ qua gửi email thật.`);
+    return { sent: false };
+  }
+
+  try {
+    const fromAddress = env.smtp.user || env.smtp.from;
+    const deviceLabel = deviceName ? ` cho thiet bi ${deviceName}` : '';
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to,
+      subject: `[ISOCAL] Link ket qua hieu chuan ${certificateNo}`,
+      text: `Day la link ket qua hieu chuan ${certificateNo}${deviceLabel} co chu ky so cua KTV:\n${certUrl}`,
+    });
+    console.log(`[EmailService] ✓ ĐÃ GỬI THÀNH CÔNG email chứng nhận tới ${to} (MessageId: ${info.messageId})`);
+    return { sent: true };
+  } catch (err) {
+    console.error(`[EmailService] ✕ Gửi email chứng nhận thất bại tới ${to}:`, err);
+    return { sent: false };
+  }
+};
+

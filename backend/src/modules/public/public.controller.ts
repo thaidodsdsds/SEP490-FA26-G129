@@ -29,10 +29,13 @@ import {
   verifyPublicToken,
 } from './public-token.service.js';
 import {
+  sendCertificateNotificationEmail,
   sendContractForSigningEmail,
   sendContractSigningOTPEmail,
   sendQuotationNotificationEmail,
 } from '../../common/emailService.js';
+import { getCertificateDetail } from '../certificates/certificates.service.js';
+import { getCertificateAbsolutePath } from '../certificates/certificate-pdf.service.js';
 import env from '../../config/env.js';
 
 const maskEmail = (email: string): string => {
@@ -330,45 +333,47 @@ export const getPublicCertificateHandler = async (
     const { token } = req.params;
     const payload = verifyPublicToken(token, 'certificate');
 
-    const cert = await dataSource.getRepository(Certificate).findOne({
-      where: { id: payload.id },
-      relations: {
-        signatures: true,
-        seal: true,
-        calibration_record: {
-          service_request_item: {
-            device: true,
-            service_request: true,
-          },
-          procedure: true,
-        },
-      },
-    });
-
-    if (!cert) {
-      throw new AppError('Chứng nhận không tồn tại.', 404, ERROR_CODES.NOT_FOUND);
-    }
-
-    const device = cert.calibration_record?.service_request_item?.device;
-    const procedure = cert.calibration_record?.procedure;
+    const detail = await getCertificateDetail(payload.id);
 
     res.status(200).json(
       buildSuccessResponse({
-        id: cert.id,
-        certificate_no: cert.certificate_no,
-        issued_at: cert.issued_at,
-        status: cert.status,
-        device_name: device?.name,
-        device_model: device?.model,
-        serial_number: device?.serial_number,
-        procedure_version: procedure?.version,
-        has_file: Boolean(cert.file_url),
-        file_url: cert.file_url,
-        seal_code: cert.seal?.seal_code || null,
-        signatures: cert.signatures,
+        ...detail,
         token,
       }),
     );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getPublicCertificatePdfHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const { token } = req.params;
+    const payload = verifyPublicToken(token, 'certificate');
+
+    const cert = await dataSource.getRepository(Certificate).findOne({
+      where: { id: payload.id },
+    });
+
+    if (!cert || !cert.file_url) {
+      throw new AppError('File PDF chứng nhận chưa sẵn sàng.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    const filePath = getCertificateAbsolutePath(cert.file_url);
+    if (!fs.existsSync(filePath)) {
+      throw new AppError('File PDF chứng nhận không tồn tại trên máy chủ.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${cert.certificate_no}.pdf"`,
+    );
+    fs.createReadStream(filePath).pipe(res);
   } catch (error) {
     next(error);
   }
@@ -482,6 +487,64 @@ export const sendContractEmailHandler = async (
         email: customerEmail,
         share_url: shareUrl,
         message: `Đã gửi email mời ký hợp đồng thành công tới ${customerEmail}.`,
+      }),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getCertificateShareLinkHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const certificateId = Number(req.params.certificateId);
+    const detail = await getCertificateDetail(certificateId);
+    const customerId = detail.customer_id ?? undefined;
+    const token = createPublicToken('certificate', detail.id, customerId);
+    const shareUrl = `${env.frontendUrl}/public/certificates/${token}`;
+
+    res.status(200).json(
+      buildSuccessResponse({
+        token,
+        share_url: shareUrl,
+      }),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const sendCertificateEmailHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const certificateId = Number(req.params.certificateId);
+    const detail = await getCertificateDetail(certificateId);
+    const customerEmail = await resolveCustomerEmail(detail.customer_id || 0);
+
+    const customerId = detail.customer_id ?? undefined;
+    const token = createPublicToken('certificate', detail.id, customerId);
+    const shareUrl = `${env.frontendUrl}/public/certificates/${token}`;
+
+    await sendCertificateNotificationEmail({
+      to: customerEmail,
+      fullName: detail.customer_name ?? undefined,
+      certificateNo: detail.certificate_no,
+      deviceName: detail.device_name ?? undefined,
+      certUrl: shareUrl,
+    });
+
+    res.status(200).json(
+      buildSuccessResponse({
+        sent: true,
+        email: customerEmail,
+        share_url: shareUrl,
+        message: `Đã gửi email kết quả chứng nhận thành công tới ${customerEmail}.`,
       }),
     );
   } catch (error) {
