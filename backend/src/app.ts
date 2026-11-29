@@ -30,6 +30,7 @@ import certificatesRoutes from './modules/certificates/certificates.routes.js';
 import sealsRoutes from './modules/seals/seals.routes.js';
 import verificationRoutes from './modules/verification/verification.routes.js';
 import warehouseRoutes from './modules/warehouse/warehouse.routes.js';
+import publicRoutes from './modules/public/public.routes.js';
 
 const app = express();
 
@@ -85,6 +86,7 @@ app.use(`${API_PREFIX}/certificates`, certificatesRoutes);
 app.use(`${API_PREFIX}/seals`, sealsRoutes);
 app.use(`${API_PREFIX}/verify`, verificationRoutes);
 app.use(`${API_PREFIX}/warehouse`, warehouseRoutes);
+app.use(`${API_PREFIX}/public`, publicRoutes);
 
 app.get(`${API_PREFIX}/health`, async (req, res, next) => {
   try {

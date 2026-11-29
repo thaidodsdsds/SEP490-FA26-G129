@@ -15,15 +15,26 @@ export const getMailTransporter = (): Transporter | null => {
   }
 
   if (!transporterInstance) {
-    transporterInstance = nodemailer.createTransport({
-      host: env.smtp.host,
-      port: env.smtp.port,
-      secure: env.smtp.secure,
-      auth: {
-        user: env.smtp.user,
-        pass: env.smtp.pass,
-      },
-    });
+    const isGmail = env.smtp.host.includes('gmail') || env.smtp.user.includes('@gmail.com');
+    transporterInstance = nodemailer.createTransport(
+      isGmail
+        ? {
+            service: 'gmail',
+            auth: {
+              user: env.smtp.user,
+              pass: env.smtp.pass,
+            },
+          }
+        : {
+            host: env.smtp.host,
+            port: env.smtp.port,
+            secure: env.smtp.secure,
+            auth: {
+              user: env.smtp.user,
+              pass: env.smtp.pass,
+            },
+          },
+    );
   }
 
   return transporterInstance;
@@ -403,3 +414,130 @@ Hệ thống ISOCAL
     return { sent: false };
   }
 };
+
+/**
+ * Gửi email thông báo báo giá mới kèm link duyệt trực tuyến không cần đăng nhập
+ */
+export const sendQuotationNotificationEmail = async ({
+  to,
+  fullName,
+  quotationCode,
+  totalAmount,
+  viewUrl,
+}: {
+  to: string;
+  fullName?: string;
+  quotationCode: string;
+  totalAmount: string | number;
+  viewUrl: string;
+}): Promise<{ sent: boolean }> => {
+  const transporter = getMailTransporter();
+
+  console.log(`\n======================================================`);
+  console.log(`[Email] Link Báo giá cho ${to} (${quotationCode}): ${viewUrl}`);
+  console.log(`======================================================\n`);
+
+  if (!transporter) {
+    console.warn(`[EmailService] ⚠ Chưa cấu hình SMTP (SMTP_USER/SMTP_PASS), bỏ qua gửi email thật.`);
+    return { sent: false };
+  }
+
+  try {
+    const fromAddress = env.smtp.user || env.smtp.from;
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to,
+      subject: `[ISOCAL] Link don ${quotationCode}`,
+      text: `Day la link don ${quotationCode} cua ban: ${viewUrl}`,
+    });
+    console.log(`[EmailService] ✓ ĐÃ GỬI THÀNH CÔNG email báo giá tới ${to} (MessageId: ${info.messageId})`);
+    return { sent: true };
+  } catch (err) {
+    console.error(`[EmailService] ✕ Gửi email báo giá thất bại tới ${to}:`, err);
+    return { sent: false };
+  }
+};
+
+/**
+ * Gửi email thông báo mời ký Hợp đồng kinh tế kèm link ký trực tuyến
+ */
+export const sendContractForSigningEmail = async ({
+  to,
+  fullName,
+  contractCode,
+  contractTitle,
+  totalAmount,
+  signUrl,
+}: {
+  to: string;
+  fullName?: string;
+  contractCode: string;
+  contractTitle: string;
+  totalAmount: string | number;
+  signUrl: string;
+}): Promise<{ sent: boolean }> => {
+  const transporter = getMailTransporter();
+
+  console.log(`\n======================================================`);
+  console.log(`[Email] Link Ký hợp đồng cho ${to} (${contractCode}): ${signUrl}`);
+  console.log(`======================================================\n`);
+
+  if (!transporter) return { sent: false };
+
+  try {
+    const fromAddress = env.smtp.user || env.smtp.from;
+    await transporter.sendMail({
+      from: fromAddress,
+      to,
+      subject: `[ISOCAL] Link hop dong ${contractCode}`,
+      text: `Day la link hop dong ${contractCode} cua ban: ${signUrl}`,
+    });
+    console.log(`[EmailService] ✓ ĐÃ GỬI THÀNH CÔNG email hợp đồng tới ${to}`);
+    return { sent: true };
+  } catch (err) {
+    console.error(`[EmailService] Failed to send contract sign email to ${to}:`, err);
+    return { sent: false };
+  }
+};
+
+/**
+ * Gửi mã OTP xác thực ký hợp đồng điện tử qua email
+ */
+export const sendContractSigningOTPEmail = async ({
+  to,
+  contractCode,
+  otpCode,
+  signerName,
+}: {
+  to: string;
+  contractCode: string;
+  otpCode: string;
+  signerName?: string;
+}): Promise<{ sent: boolean }> => {
+  const transporter = getMailTransporter();
+
+  console.log(`\n======================================================`);
+  console.log(`[OTP] Mã OTP KÝ SỐ HỢP ĐỒNG ${contractCode} cho ${to}: ${otpCode}`);
+  console.log(`======================================================\n`);
+
+  if (!transporter) {
+    console.warn(`[EmailService] ⚠ Chưa cấu hình SMTP (SMTP_USER/SMTP_PASS), bỏ qua gửi email OTP thật.`);
+    return { sent: false };
+  }
+
+  try {
+    const fromAddress = env.smtp.user || env.smtp.from;
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to,
+      subject: `[ISOCAL] Ma OTP hop dong ${contractCode}: ${otpCode}`,
+      text: `Ma OTP xac thuc ky hop dong ${contractCode} cua ban la: ${otpCode}\nMa co hieu luc trong 10 phut.`,
+    });
+    console.log(`[EmailService] ✓ ĐÃ GỬI THÀNH CÔNG email OTP tới ${to} (MessageId: ${info.messageId})`);
+    return { sent: true };
+  } catch (err) {
+    console.error(`[EmailService] ✕ Gửi email OTP thất bại tới ${to}:`, err);
+    return { sent: false };
+  }
+};
+

@@ -27,21 +27,23 @@ export interface ContractSignatureInfo {
   signed_file_url: string | null;
   status: string;
   signed_at: Date | null;
+  signature_metadata?: Record<string, unknown> | null;
 }
 
 const mapSignature = (signature: DigitalSignature): ContractSignatureInfo => ({
   id: signature.id,
   purpose: signature.purpose,
   signer_id: signature.signer_id,
-  signer_name: signature.signer?.full_name ?? '',
-  signer_email: signature.signer?.email ?? null,
-  signer_role: signature.signer?.role?.name ?? null,
+  signer_name: signature.signer_name || signature.signer?.full_name || '',
+  signer_email: (signature.signature_metadata?.signer_email as string) || signature.signer?.email || null,
+  signer_role: (signature.signature_metadata?.signer_position as string) || signature.signer?.role?.name || null,
   provider: signature.provider ?? null,
   provider_transaction_id: signature.provider_transaction_id ?? null,
   document_hash: signature.document_hash,
   signed_file_url: signature.signed_file_url ?? null,
   status: signature.status,
   signed_at: signature.signed_at ?? null,
+  signature_metadata: signature.signature_metadata ?? null,
 });
 
 export const listContractSignatures = async (
@@ -94,6 +96,8 @@ export const createSignatureRecord = async (
   contract: Contract,
   purpose: typeof COMPANY_SIGNATURE_PURPOSE | typeof CUSTOMER_SIGNATURE_PURPOSE,
   signerId: number,
+  customSignerName?: string,
+  metadata?: Record<string, unknown>,
 ): Promise<DigitalSignature> => {
   const repository = manager.getRepository(DigitalSignature);
   const existing = await repository.findOne({
@@ -115,6 +119,8 @@ export const createSignatureRecord = async (
     contract_id: contract.id,
     purpose,
     signer_id: signerId,
+    signer_name: customSignerName || null,
+    signature_metadata: metadata || null,
     provider: SIGNATURE_PROVIDER,
     provider_transaction_id: generateTransactionId(),
     document_hash: buildSnapshotHash(contract),
