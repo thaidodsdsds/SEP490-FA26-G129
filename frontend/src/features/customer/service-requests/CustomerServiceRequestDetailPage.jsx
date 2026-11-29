@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAppContext } from '../../../app/providers.jsx';
-import { extractApiErrorMessage, getServiceRequestDetailApi } from '../../../services/service-request-service.js';
+import { extractApiErrorMessage, getServiceRequestDetailApi, submitForTechnicalAppraisalApi } from '../../../services/service-request-service.js';
 import CustomerInspectionConsentModal from './components/CustomerInspectionConsentModal.jsx';
 import ServiceRequestCancelModal from './components/ServiceRequestCancelModal.jsx';
 import ServiceRequestEditModal from './components/ServiceRequestEditModal.jsx';
@@ -41,11 +41,23 @@ const extractRejectionReason = (specialNotes, quotationCode) => {
 
 const WORKFLOW_STEPS = [
   { key: 'New', label: '1. Tiếp nhận' },
-  { key: 'Quoted', label: '2. Báo giá' },
-  { key: 'Confirmed', label: '3. Xác nhận' },
-  { key: 'InProgress', label: '4. Thực hiện' },
-  { key: 'Completed', label: '5. Hoàn thành' },
+  { key: 'TechnicalReview', label: '2. Thẩm định KT' },
+  { key: 'Quoted', label: '3. Báo giá' },
+  { key: 'Confirmed', label: '4. Xác nhận' },
+  { key: 'InProgress', label: '5. Thực hiện' },
+  { key: 'Completed', label: '6. Hoàn thành' },
 ];
+
+const getWorkflowStepIndex = (status) => {
+  if (status === 'New') return 0;
+  if (status === 'PendingTechnicalReview' || status === 'TechnicalRejected') return 1;
+  if (status === 'TechnicallyApproved') return 2;
+  if (status === 'Quoted') return 3;
+  if (status === 'Confirmed') return 4;
+  if (status === 'InProgress') return 4;
+  if (status === 'Completed') return 6;
+  return 0;
+};
 
 function CustomerServiceRequestDetailPage({ role = 'customer' }) {
   const { user } = useAppContext() || {};
@@ -57,6 +69,7 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toastMessage, setToastMessage] = useState('');
+  const [submittingTech, setSubmittingTech] = useState(false);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -97,6 +110,22 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
 
   const listPath = isSales ? '/internal/sales/service-requests' : '/internal/customer/service-requests';
 
+  const handleSubmitToTech = async () => {
+    if (!window.confirm('Bạn có chắc chắn muốn gửi phiếu yêu cầu này sang Trưởng phòng Kỹ thuật thẩm định năng lực và quy trình đo lường (ISO/IEC 17025)?')) {
+      return;
+    }
+    setSubmittingTech(true);
+    try {
+      const updated = await submitForTechnicalAppraisalApi(detail.id);
+      setDetail(updated);
+      showToast('Đã gửi phiếu yêu cầu sang Trưởng phòng Kỹ thuật thẩm định thành công!');
+    } catch (err) {
+      alert(extractApiErrorMessage(err, 'Không thể gửi yêu cầu thẩm định kỹ thuật.'));
+    } finally {
+      setSubmittingTech(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="sr-manage-page" style={{ paddingTop: '40px' }}>
@@ -123,7 +152,7 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
   }
 
   const isCancelled = detail.status === 'Cancelled';
-  const currentStepIndex = WORKFLOW_STEPS.findIndex((s) => s.key === detail.status);
+  const currentStepIndex = getWorkflowStepIndex(detail.status);
   const items = Array.isArray(detail.items) ? detail.items : [];
   const failedInspectionItems = items.filter(
     (item) => item.initial_inspection?.result === 'Fail',
@@ -160,28 +189,66 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
 
         <div className="sr-header-btns">
           {isSales && (
-            (detail.status === 'New' && !quotation) ? (
-              <Link
-                className="button button-primary"
-                to={`/internal/sales/quotations?requestId=${detail.id}`}
-              >
-                ₫ Lập báo giá cho đơn này
-              </Link>
-            ) : (quotation?.status === 'Rejected' && !allQuotations.some((q) => q.status === 'Draft' || q.status === 'PendingApproval' || q.status === 'Sent' || q.status === 'Approved')) ? (
-              <Link
-                className="button button-primary"
-                to={`/internal/sales/quotations?requestId=${detail.id}`}
-              >
-                ₫ Lập báo giá mới (báo giá lại)
-              </Link>
-            ) : quotation?.status === 'Draft' ? (
-              <Link
-                className="button button-secondary"
-                to={`/internal/sales/quotations?requestId=${detail.id}`}
-              >
-                ✎ Tiếp tục sửa bản nháp
-              </Link>
-            ) : null
+            <>
+              {(detail.status === 'New' || detail.status === 'TechnicalRejected') && (
+                <button
+                  className="button button-primary"
+                  disabled={submittingTech}
+                  onClick={handleSubmitToTech}
+                  style={{ background: '#2563eb', borderColor: '#1d4ed8' }}
+                  type="button"
+                >
+                  {submittingTech ? 'Đang gửi...' : '🔬 Gửi Trưởng phòng KT thẩm định'}
+                </button>
+              )}
+
+              {detail.status === 'PendingTechnicalReview' && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 14px',
+                    background: '#eff6ff',
+                    color: '#1d4ed8',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '8px',
+                    fontSize: '0.84rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  ⏳ Đang chờ Trưởng phòng KT thẩm định (Clause 7.1)
+                </span>
+              )}
+
+              {detail.status === 'TechnicallyApproved' && !quotation && (
+                <Link
+                  className="button button-primary"
+                  style={{ background: '#16a34a', borderColor: '#15803d' }}
+                  to={`/internal/sales/quotations?requestId=${detail.id}`}
+                >
+                  ₫ Lập báo giá (Đã duyệt KT ✓)
+                </Link>
+              )}
+
+              {detail.status === 'TechnicallyApproved' && quotation?.status === 'Rejected' && !allQuotations.some((q) => q.status === 'Draft' || q.status === 'PendingApproval' || q.status === 'Sent' || q.status === 'Approved') && (
+                <Link
+                  className="button button-primary"
+                  to={`/internal/sales/quotations?requestId=${detail.id}`}
+                >
+                  ₫ Lập báo giá mới (báo giá lại)
+                </Link>
+              )}
+
+              {quotation?.status === 'Draft' && (
+                <Link
+                  className="button button-secondary"
+                  to={`/internal/sales/quotations?requestId=${detail.id}`}
+                >
+                  ✎ Tiếp tục sửa bản nháp
+                </Link>
+              )}
+            </>
           )}
 
           {detail.can_edit && (
@@ -310,6 +377,102 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
             </div>
           )}
 
+          {/* Card Thẩm định Kỹ thuật (ISO/IEC 17025 Clause 7.1) */}
+          {(detail.technical_reviewed_by || detail.status === 'PendingTechnicalReview' || detail.status === 'TechnicallyApproved' || detail.status === 'TechnicalRejected') && (
+            <div
+              style={{
+                marginBottom: '20px',
+                padding: '16px 20px',
+                borderRadius: '12px',
+                background:
+                  detail.status === 'TechnicallyApproved'
+                    ? '#f0fdf4'
+                    : detail.status === 'TechnicalRejected'
+                    ? '#fef2f2'
+                    : '#eff6ff',
+                border: `1px solid ${
+                  detail.status === 'TechnicallyApproved'
+                    ? '#bbf7d0'
+                    : detail.status === 'TechnicalRejected'
+                    ? '#fecaca'
+                    : '#bfdbfe'
+                }`,
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.04)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
+                <span style={{ fontSize: '1.8rem', lineHeight: 1 }}>
+                  {detail.status === 'TechnicallyApproved' ? '✓' : detail.status === 'TechnicalRejected' ? '✕' : '🔬'}
+                </span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: '0.98rem',
+                        fontWeight: 700,
+                        color:
+                          detail.status === 'TechnicallyApproved'
+                            ? '#166534'
+                            : detail.status === 'TechnicalRejected'
+                            ? '#991b1b'
+                            : '#1e40af',
+                      }}
+                    >
+                      Thẩm định Năng lực Kỹ thuật (ISO/IEC 17025 Clause 7.1)
+                    </h3>
+                    <span
+                      style={{
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '12px',
+                        background:
+                          detail.status === 'TechnicallyApproved'
+                            ? '#dcfce7'
+                            : detail.status === 'TechnicalRejected'
+                            ? '#fee2e2'
+                            : '#dbeafe',
+                        color:
+                          detail.status === 'TechnicallyApproved'
+                            ? '#15803d'
+                            : detail.status === 'TechnicalRejected'
+                            ? '#b91c1c'
+                            : '#1d4ed8',
+                      }}
+                    >
+                      {detail.status === 'TechnicallyApproved'
+                        ? 'Khả thi - Đã duyệt quy trình & chuẩn'
+                        : detail.status === 'TechnicalRejected'
+                        ? 'Không khả thi - Từ chối tiếp nhận'
+                        : 'Đang thẩm định tính khả thi'}
+                    </span>
+                  </div>
+
+                  {detail.technical_reviewed_by ? (
+                    <div style={{ marginTop: '8px', fontSize: '0.84rem', color: '#334155', lineHeight: 1.6 }}>
+                      <div>
+                        Trưởng phòng Kỹ thuật: <strong>{detail.technical_reviewer_name || 'Trưởng phòng Kỹ thuật'}</strong>
+                        {detail.technical_reviewed_at && (
+                          <span> · Thời gian: <strong>{formatDate(detail.technical_reviewed_at)}</strong></span>
+                        )}
+                      </div>
+                      {detail.technical_review_note && (
+                        <div style={{ marginTop: '4px', fontStyle: 'italic', color: '#475569' }}>
+                          Ý kiến chuyên môn: &ldquo;{detail.technical_review_note}&rdquo;
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p style={{ margin: '6px 0 0', fontSize: '0.82rem', color: '#1e40af' }}>
+                      Phiếu yêu cầu đã được chuyển tới Trưởng phòng Kỹ thuật để xem xét năng lực đo lường, chỉ định quy trình và chuẩn đối chứng phù hợp.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Section: Danh mục thiết bị & dịch vụ */}
           <section className="sr-card" aria-labelledby="heading-items">
             <h2 className="sr-card-title" id="heading-items">
@@ -329,6 +492,7 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
                       <th>Hãng & Model</th>
                       <th>Số Serial / Mã nội bộ</th>
                       <th>Dịch vụ yêu cầu</th>
+                      <th>Thẩm định KT (ISO 17025)</th>
                       <th>Kiểm tra ngoại quan</th>
                       <th>Trạng thái</th>
                     </tr>
@@ -361,6 +525,34 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
                             <span style={{ display: 'block', fontSize: '0.74rem', color: '#2b6cb0' }}>
                               {item.service_kind === 'Calibration' ? 'Hiệu chuẩn' : item.service_kind}
                             </span>
+                          </td>
+                          <td>
+                            {item.status === 'TechnicallyApproved' || item.procedure_name ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.74rem' }}>
+                                <span style={{ color: '#15803d', fontWeight: 600 }}>
+                                  ✓ {item.procedure_name || 'Đã duyệt quy trình'}
+                                </span>
+                                {item.master_standard_name && (
+                                  <span style={{ color: '#0369a1' }}>
+                                    ⚲ Chuẩn: {item.master_standard_name}
+                                  </span>
+                                )}
+                                {item.technical_note && (
+                                  <span style={{ color: '#64748b', fontStyle: 'italic' }}>
+                                    &ldquo;{item.technical_note}&rdquo;
+                                  </span>
+                                )}
+                              </div>
+                            ) : item.status === 'TechnicalRejected' ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '0.74rem', color: '#b91c1c' }}>
+                                <span style={{ fontWeight: 600 }}>✕ Không nhận hiệu chuẩn</span>
+                                {item.technical_note && <span>Lý do: {item.technical_note}</span>}
+                              </div>
+                            ) : (
+                              <span style={{ color: '#94a3b8', fontSize: '0.74rem' }}>
+                                {detail.status === 'PendingTechnicalReview' ? '⏳ Đang thẩm định...' : 'Chưa thẩm định'}
+                              </span>
+                            )}
                           </td>
                           <td>
                             {insp ? (

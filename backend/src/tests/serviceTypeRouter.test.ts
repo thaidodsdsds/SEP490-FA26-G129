@@ -33,6 +33,13 @@ describe('Service Types Module API', () => {
         return {
           find: findServiceTypes,
           findOne: findOneServiceType,
+          createQueryBuilder: () => ({
+            leftJoinAndSelect: vi.fn().mockReturnThis(),
+            orderBy: vi.fn().mockReturnThis(),
+            addOrderBy: vi.fn().mockReturnThis(),
+            andWhere: vi.fn().mockReturnThis(),
+            getMany: findServiceTypes,
+          }),
         };
       }
       return { find: vi.fn(), findOne: vi.fn() };
@@ -117,6 +124,7 @@ describe('Service Types Module API', () => {
           status: 'Active',
           active_procedure: true,
           procedure_version: 'V1.0',
+          procedures_count: 1,
           is_valid: true,
           blocked_reason: null,
           errors: [],
@@ -132,6 +140,7 @@ describe('Service Types Module API', () => {
           status: 'Active',
           active_procedure: false,
           procedure_version: null,
+          procedures_count: 0,
           is_valid: false,
           blocked_reason: 'Chưa có quy trình kỹ thuật.',
           errors: ['Chưa có quy trình kỹ thuật.'],
@@ -147,6 +156,7 @@ describe('Service Types Module API', () => {
           status: 'Active',
           active_procedure: false,
           procedure_version: null,
+          procedures_count: 1,
           is_valid: false,
           blocked_reason: 'Chưa có quy trình kỹ thuật Active.',
           errors: ['Chưa có quy trình kỹ thuật Active.'],
@@ -162,6 +172,7 @@ describe('Service Types Module API', () => {
           status: 'Inactive',
           active_procedure: true,
           procedure_version: 'V1.0',
+          procedures_count: 1,
           is_valid: false,
           blocked_reason: 'Dịch vụ hiện chưa Active.',
           errors: ['Dịch vụ hiện chưa Active.'],

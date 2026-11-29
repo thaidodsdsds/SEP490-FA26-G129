@@ -99,6 +99,9 @@ describe('Work Order Assignments API', () => {
       };
     });
 
+    findAssignmentsMock.mockResolvedValue([]);
+    findWorkOrdersMock.mockResolvedValue([]);
+
     findAccountsMock.mockResolvedValue([
       {
         id: 4,

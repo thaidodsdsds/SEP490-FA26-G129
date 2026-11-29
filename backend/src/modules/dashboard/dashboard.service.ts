@@ -1252,7 +1252,7 @@ const buildWarehouseDashboard = async (accountId?: number) => {
 };
 
 const buildReviewerDashboard = async () => {
-  const [workOrderRows, sealRows, standardRows, procedureRows, reviewRows, attentionRows] =
+  const [workOrderRows, sealRows, standardRows, procedureRows, reviewRows, attentionRows, appraisalRows] =
     await Promise.all([
       query(
         `SELECT
@@ -1295,12 +1295,23 @@ const buildReviewerDashboard = async () => {
          LEFT JOIN accounts a ON a.id = cr.technician_id
          ORDER BY cr.submitted_at DESC NULLS LAST LIMIT 1`,
       ),
+      query("SELECT COUNT(*)::int AS total FROM service_requests WHERE status IN ('PendingTechnicalReview', 'New')"),
     ]);
 
   const workOrders = workOrderRows[0] ?? {};
   const seals = sealRows[0] ?? {};
   const standards = standardRows[0] ?? {};
+  const pendingAppraisals = toInt(appraisalRows[0]?.total);
   const attention: Row[] = [];
+
+  if (pendingAppraisals > 0) {
+    attention.push({
+      id: 'pending-appraisals',
+      text: `Có ${pendingAppraisals} yêu cầu dịch vụ mới cần thẩm định năng lực kỹ thuật (ISO/IEC 17025 Clause 7.1)`,
+      tone: 'warning',
+    });
+  }
+
   if (standards.expiring > 0 && standards.name) {
     attention.push({
       id: 'standard-expiring',
@@ -1333,6 +1344,7 @@ const buildReviewerDashboard = async () => {
       standardsExpiring: toInt(standards.expiring),
       standardsActive: toInt(standards.active),
       pendingRecords: toInt(reviewRows[0]?.total),
+      pendingAppraisals,
       procedureDrafts: toInt(procedureRows[0]?.total),
       unreadCount: 0,
       attention,

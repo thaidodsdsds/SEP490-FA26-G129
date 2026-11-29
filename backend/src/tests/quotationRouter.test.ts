@@ -124,7 +124,7 @@ describe('Quotations Module API', () => {
         success: false,
         error: {
           code: 'BAD_REQUEST',
-          message: 'Invalid status. Allowed values: Draft, Sent.',
+          message: 'Invalid status. Allowed values: Draft, PendingApproval, Sent.',
         },
       });
     });
@@ -185,7 +185,7 @@ describe('Quotations Module API', () => {
     });
 
     it('returns 400 when total discount_amount exceeds subtotal', async () => {
-      findOneServiceRequestMock.mockResolvedValue({ id: 88, status: 'New' });
+      findOneServiceRequestMock.mockResolvedValue({ id: 88, status: 'TechnicallyApproved' });
       findServiceRequestItemsMock.mockResolvedValue([
         { id: 500, service_request_id: 88, status: 'Pending' },
       ]);
@@ -217,8 +217,8 @@ describe('Quotations Module API', () => {
       });
     });
 
-    it('creates a Draft quotation and keeps ServiceRequest status as New', async () => {
-      findOneServiceRequestMock.mockResolvedValue({ id: 88, status: 'New' });
+    it('creates a Draft quotation and keeps ServiceRequest status as TechnicallyApproved', async () => {
+      findOneServiceRequestMock.mockResolvedValue({ id: 88, status: 'TechnicallyApproved' });
       findServiceRequestItemsMock.mockResolvedValue([
         { id: 500, service_request_id: 88, status: 'Pending' },
         { id: 501, service_request_id: 88, status: 'Pending' },
@@ -264,7 +264,7 @@ describe('Quotations Module API', () => {
       expect(response.body.data).toMatchObject({
         id: 15,
         service_request_id: 88,
-        service_request_status: 'New',
+        service_request_status: 'TechnicallyApproved',
         subtotal: 2500000,
         discount_amount: 200000,
         travel_fee: 300000,
@@ -275,7 +275,7 @@ describe('Quotations Module API', () => {
     });
 
     it('creates a Sent quotation and updates ServiceRequest status to Quoted', async () => {
-      const srRecord = { id: 88, status: 'New' };
+      const srRecord = { id: 88, status: 'TechnicallyApproved' };
       findOneServiceRequestMock.mockResolvedValue(srRecord);
       findServiceRequestItemsMock.mockResolvedValue([
         { id: 500, service_request_id: 88, status: 'Pending' },
@@ -293,7 +293,7 @@ describe('Quotations Module API', () => {
 
       const response = await request(app)
         .post('/api/v1/quotations')
-        .set('Authorization', `Bearer ${createToken()}`)
+        .set('Authorization', `Bearer ${createToken('HeadSales')}`)
         .send({
           service_request_id: 88,
           status: 'Sent',
@@ -351,7 +351,7 @@ describe('Quotations Module API', () => {
     });
 
     it('updates the existing Draft quotation in-place instead of creating a duplicate record', async () => {
-      const srRecord = { id: 88, status: 'New' };
+      const srRecord = { id: 88, status: 'TechnicallyApproved' };
       const existingDraft = {
         id: 15,
         service_request_id: 88,
@@ -376,7 +376,7 @@ describe('Quotations Module API', () => {
 
       const response = await request(app)
         .post('/api/v1/quotations')
-        .set('Authorization', `Bearer ${createToken()}`)
+        .set('Authorization', `Bearer ${createToken('HeadSales')}`)
         .send({
           service_request_id: 88,
           status: 'Sent',
@@ -424,7 +424,7 @@ describe('Quotations Module API', () => {
 
       const response = await request(app)
         .post('/api/v1/quotations')
-        .set('Authorization', `Bearer ${createToken()}`)
+        .set('Authorization', `Bearer ${createToken('HeadSales')}`)
         .send({
           service_request_id: 88,
           status: 'Sent',
@@ -475,7 +475,7 @@ describe('Quotations Module API', () => {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Only quotations in "Draft" status can be sent. Current status: "Sent".',
+          message: 'Chỉ có thể trình duyệt báo giá đang ở trạng thái "Draft". Trạng thái hiện tại: "Sent".',
         },
       });
     });
@@ -490,7 +490,7 @@ describe('Quotations Module API', () => {
         total_amount: '2600000.00',
         estimated_completion_date: '2026-11-05',
         status: 'Draft',
-        service_request: { id: 88, status: 'New' },
+        service_request: { id: 88, status: 'TechnicallyApproved' },
         line_items: [
           {
             id: 900,
@@ -507,7 +507,7 @@ describe('Quotations Module API', () => {
 
       const response = await request(app)
         .patch('/api/v1/quotations/15/send')
-        .set('Authorization', `Bearer ${createToken()}`);
+        .set('Authorization', `Bearer ${createToken('HeadSales')}`);
 
       expect(response.status).toBe(200);
       expect(saveServiceRequestMock).toHaveBeenCalledWith(
