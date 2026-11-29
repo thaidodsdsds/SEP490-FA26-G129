@@ -253,9 +253,7 @@ export function CustomerLoginPage() {
             <ShieldCheckIcon size={32} />
           </div>
 
-          <h2 className="auth-title">
-            {is2faStep ? 'Xác thực hai yếu tố (2FA)' : 'Chào mừng trở lại'}
-          </h2>
+          
           <p className="auth-subtitle">
             {is2faStep ? (
               <>
@@ -448,17 +446,7 @@ export function CustomerLoginPage() {
                 </button>
               </form>
 
-              {/* Divider + register */}
-              <div className="auth-divider-line">
-                <span>Chưa có tài khoản?</span>
-              </div>
-              <Link to="/register" style={{ textDecoration: 'none', display: 'block' }}>
-                <button id="create-account-btn" type="button" className="auth-btn-secondary">
-                  <UserPlusIcon />
-                  <span>Tạo tài khoản mới</span>
-                </button>
-              </Link>
-
+             
               
             </>
           )}

@@ -94,10 +94,9 @@ function TechnicalAppraisalPage() {
         });
       }
       const dev = map.get(devId);
-      const matchedProc = procedures.find((p) => p.service_type_id === item.service_type_id);
-      const procId = item.procedure_id || (matchedProc ? matchedProc.id : '');
-      const activeProc = procedures.find((p) => p.id === Number(procId));
-      const initialField = activeProc?.service_type?.field || matchedProc?.service_type?.field || '';
+      const procId = item.procedure_id ? String(item.procedure_id) : '';
+      const activeProc = procId ? procedures.find((p) => p.id === Number(procId)) : null;
+      const initialField = activeProc?.service_type?.field || '';
 
       dev.procedures.push({
         _key: `item-${item.id || index}-${Date.now()}-${index}`,
