@@ -11,6 +11,7 @@ import {
   PrimaryColumn,
   PrimaryGeneratedColumn,
   Unique,
+  UpdateDateColumn,
 } from 'typeorm';
 
 // ==================== ROLE ====================
@@ -2005,6 +2006,69 @@ export class WarehouseTransaction {
   transaction_at!: Date;
 }
 
+// ==================== PERIODIC CALIBRATION SCHEDULE (CRM) ====================
+
+@Entity({ name: 'periodic_calibration_schedules' })
+@Index('IDX_periodic_schedules_due_date', ['scheduled_date'])
+@Index('IDX_periodic_schedules_customer', ['customer_id'])
+@Index('IDX_periodic_schedules_contract', ['contract_id'])
+export class PeriodicCalibrationSchedule {
+  @PrimaryGeneratedColumn()
+  id!: number;
+
+  @ManyToOne(() => Contract, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'contract_id' })
+  contract!: Contract | null;
+
+  @Column({ type: 'integer', nullable: true })
+  contract_id!: number | null;
+
+  @ManyToOne(() => Customer, { nullable: false, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'customer_id' })
+  customer!: Customer;
+
+  @Column({ type: 'integer' })
+  customer_id!: number;
+
+  @ManyToOne(() => Device, { nullable: false, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'device_id' })
+  device!: Device;
+
+  @Column({ type: 'integer' })
+  device_id!: number;
+
+  @Column({ type: 'integer', default: 1 })
+  cycle_year!: number;
+
+  @Column({ type: 'date' })
+  scheduled_date!: string;
+
+  @ManyToOne(() => WorkOrder, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'work_order_id' })
+  work_order!: WorkOrder | null;
+
+  @Column({ type: 'integer', nullable: true })
+  work_order_id!: number | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  reminder_30d_sent_at!: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  reminder_7d_sent_at!: Date | null;
+
+  @Column({ type: 'varchar', length: 50, default: 'Scheduled' })
+  status!: string;
+
+  @Column({ type: 'text', nullable: true })
+  notes!: string | null;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  created_at!: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updated_at!: Date;
+}
+
 // ==================== ENTITY REGISTRY ====================
 
 export const entities = [
@@ -2040,4 +2104,5 @@ export const entities = [
   SealRevocation,
   SealVerificationLog,
   WarehouseTransaction,
+  PeriodicCalibrationSchedule,
 ];
