@@ -6,6 +6,7 @@ import CustomerInspectionConsentModal from './components/CustomerInspectionConse
 import ServiceRequestCancelModal from './components/ServiceRequestCancelModal.jsx';
 import ServiceRequestEditModal from './components/ServiceRequestEditModal.jsx';
 import ServiceRequestStatusBadge from './components/ServiceRequestStatusBadge.jsx';
+import ConfirmModal from '../../../components/ui/ConfirmModal.jsx';
 import './service-requests-manage.css';
 
 const formatDate = (dateString) => {
@@ -73,6 +74,7 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [confirmSubmitTechOpen, setConfirmSubmitTechOpen] = useState(false);
   const [selectedConsentItem, setSelectedConsentItem] = useState(null);
 
   const fetchDetail = useCallback(async () => {
@@ -110,17 +112,19 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
 
   const listPath = isSales ? '/internal/sales/service-requests' : '/internal/customer/service-requests';
 
-  const handleSubmitToTech = async () => {
-    if (!window.confirm('Bạn có chắc chắn muốn gửi phiếu yêu cầu này sang Trưởng phòng Kỹ thuật thẩm định năng lực và quy trình đo lường (ISO/IEC 17025)?')) {
-      return;
-    }
+  const handleSubmitToTech = () => {
+    setConfirmSubmitTechOpen(true);
+  };
+
+  const handleConfirmSubmitToTech = async () => {
+    setConfirmSubmitTechOpen(false);
     setSubmittingTech(true);
     try {
       const updated = await submitForTechnicalAppraisalApi(detail.id);
       setDetail(updated);
       showToast('Đã gửi phiếu yêu cầu sang Trưởng phòng Kỹ thuật thẩm định thành công!');
     } catch (err) {
-      alert(extractApiErrorMessage(err, 'Không thể gửi yêu cầu thẩm định kỹ thuật.'));
+      showToast(extractApiErrorMessage(err, 'Không thể gửi yêu cầu thẩm định kỹ thuật.'));
     } finally {
       setSubmittingTech(false);
     }
@@ -1288,6 +1292,18 @@ function CustomerServiceRequestDetailPage({ role = 'customer' }) {
           fetchDetail();
           showToast('Đã lưu quyết định xác nhận ngoại quan thành công.');
         }}
+      />
+
+      {/* Confirm Modal: Submit to Head of Tech */}
+      <ConfirmModal
+        busy={submittingTech}
+        confirmText="Gửi thẩm định"
+        isOpen={confirmSubmitTechOpen}
+        message="Bạn có chắc chắn muốn gửi phiếu yêu cầu này sang Trưởng phòng Kỹ thuật thẩm định năng lực và quy trình đo lường (ISO/IEC 17025)?"
+        onCancel={() => setConfirmSubmitTechOpen(false)}
+        onConfirm={handleConfirmSubmitToTech}
+        title="Xác nhận gửi thẩm định kỹ thuật"
+        variant="primary"
       />
     </div>
   );
