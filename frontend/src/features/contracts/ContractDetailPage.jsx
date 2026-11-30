@@ -365,52 +365,7 @@ function ContractDetailPage({ basePath }) {
             </button>
           )}
 
-          {(contract.status === 'Approved' || contract.status === 'Signed') && (
-            <>
-              <button
-                className="button button-secondary"
-                disabled={sharing}
-                onClick={handleCopyShareLink}
-                style={{ borderColor: '#059669', color: '#059669', fontWeight: 600 }}
-                type="button"
-                title="Sao chép link gửi khách hàng ký trực tuyến qua OTP không cần đăng nhập"
-              >
-                🔗 Sao chép link ký gửi khách
-              </button>
-              <button
-                className="button button-primary"
-                disabled={sharing}
-                onClick={async () => {
-                  try {
-                    const res = await fetch(`/api/v1/public/staff/contracts/${contract.id}/share-link`, {
-                      headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
-                    });
-                    const data = await res.json();
-                    if (data.data?.share_url) {
-                      window.open(data.data.share_url, '_blank');
-                    }
-                  } catch (err) {
-                    setActionError('Lỗi: ' + err.message);
-                  }
-                }}
-                style={{ background: '#059669', color: '#fff', fontWeight: 600 }}
-                type="button"
-                title="Mở trực tiếp trang ký số hợp đồng điện tử của khách hàng trong tab mới"
-              >
-                📝 Mở trang khách ký ↗
-              </button>
-              <button
-                className="button button-secondary"
-                disabled={sharing}
-                onClick={handleSendEmail}
-                style={{ borderColor: '#2563eb', color: '#1d4ed8', fontWeight: 600 }}
-                type="button"
-                title="Gửi email thông báo mời ký hợp đồng tới hòm thư khách hàng"
-              >
-                📧 Gửi email mời khách ký
-              </button>
-            </>
-          )}
+          
 
           {contract.can_sign_customer && (
             <button

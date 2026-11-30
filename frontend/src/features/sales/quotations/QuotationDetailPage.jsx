@@ -408,55 +408,9 @@ function QuotationDetailPage({ role = 'sales' }) {
             </>
           )}
 
-          {isSales && (quotation.status === 'Sent' || quotation.status === 'Approved') && (
-            <>
-              <button
-                className="button button-secondary"
-                disabled={sharing}
-                onClick={handleCopyShareLink}
-                style={{ borderColor: '#2563eb', color: '#1d4ed8' }}
-                type="button"
-                title="Sao chép liên kết trực tuyến để khách hàng xem và duyệt không cần đăng nhập"
-              >
-                🔗 Sao chép link gửi khách
-              </button>
-              <button
-                className="button button-secondary"
-                disabled={sharing}
-                onClick={handleSendEmail}
-                style={{ borderColor: '#059669', color: '#047857' }}
-                type="button"
-                title="Gửi email thông báo kèm link duyệt trực tuyến tới email khách hàng"
-              >
-                📧 Gửi email cho khách
-              </button>
-            </>
-          )}
+          
 
-          {quotation.public_view_url && (
-            <>
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => {
-                  navigator.clipboard.writeText(quotation.public_view_url);
-                  showToast('Đã sao chép liên kết duyệt báo giá vào bộ nhớ tạm!');
-                }}
-                title="Sao chép liên kết gửi cho Khách hàng phê duyệt trực tuyến"
-              >
-                📋 Sao chép link gửi khách
-              </button>
-              <a
-                href={quotation.public_view_url}
-                target="_blank"
-                rel="noreferrer"
-                className="button button-primary"
-                style={{ background: '#2563eb' }}
-              >
-                🔗 Mở trang khách duyệt ↗
-              </a>
-            </>
-          )}
+          
 
           {isSales && quotation.status === 'Approved' && (
             <Link
