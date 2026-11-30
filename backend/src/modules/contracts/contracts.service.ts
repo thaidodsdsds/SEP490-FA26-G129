@@ -22,6 +22,7 @@ import {
   listContractSignatures,
   type ContractSignatureInfo,
 } from './contract-signature.service.js';
+import { generatePeriodicSchedulesForContract } from '../crm/crm-reminders.service.js';
 
 export const CONTRACT_STATUSES = [
   'Draft',
@@ -424,8 +425,8 @@ export const mapContract = (
       (isAdmin ? ['Draft', 'PendingApproval'].includes(status) : isSales && isOwner && status === 'Draft'),
     can_submit:
       status === 'Draft' && ((isSales && isOwner) || isAdmin),
-    can_approve: status === 'PendingApproval' && (isAdmin || actor?.role === 'CEO'),
-    can_reject: status === 'PendingApproval' && (isAdmin || actor?.role === 'CEO'),
+    can_approve: status === 'PendingApproval' && actor?.role === 'CEO',
+    can_reject: status === 'PendingApproval' && actor?.role === 'CEO',
     can_sign_customer:
       status === 'Approved' &&
       actor?.role === 'Customer' &&
@@ -1105,8 +1106,8 @@ export const approveContract = async (
   id: number,
   actor: ContractActor,
 ): Promise<ContractDetail> => {
-  if (!['Admin', 'CEO'].includes(actor.role)) {
-    throw new AppError('Bạn không có quyền thực hiện thao tác này.', 403, ERROR_CODES.FORBIDDEN);
+  if (actor.role !== 'CEO') {
+    throw new AppError('Chỉ có Giám đốc điều hành (CEO - Lê Đắc Luật) mới có tư cách pháp nhân duyệt và ký số hợp đồng.', 403, ERROR_CODES.FORBIDDEN);
   }
 
   const contract = await findContractOrFail(id);
@@ -1122,7 +1123,11 @@ export const approveContract = async (
   const now = new Date();
 
   await dataSource.transaction(async (manager) => {
-    await createSignatureRecord(manager, contract, COMPANY_SIGNATURE_PURPOSE, actor.id);
+    await createSignatureRecord(manager, contract, COMPANY_SIGNATURE_PURPOSE, actor.id, 'Lê Đắc Luật', {
+      signer_position: 'Tổng Giám đốc (CEO)',
+      company_name: contract.party_b_name || 'CÔNG TY CỔ PHẦN HIỆU CHUẨN ISOCAL',
+      tax_code: contract.party_b_tax_code || '2301146239',
+    });
 
     contract.status = 'Approved';
     contract.approved_by = actor.id;
@@ -1133,6 +1138,9 @@ export const approveContract = async (
   });
 
   void triggerContractEmailSafely(id);
+  void generatePeriodicSchedulesForContract(id).catch((err) => {
+    console.error(`[generatePeriodicSchedulesForContract] Error for contract #${id}:`, err);
+  });
 
   return getContractDetail(id, actor);
 };
@@ -1158,7 +1166,7 @@ export const triggerContractEmailSafely = async (contractId: number): Promise<vo
 };
 
 /**
- * SRS v1.5 màn 14: Admin/CEO từ chối hợp đồng đang chờ duyệt, bắt buộc có lý do.
+ * SRS v1.5 màn 14: CEO từ chối hợp đồng đang chờ duyệt, bắt buộc có lý do.
  * Khác với cancelContract (Sales huỷ hợp đồng của mình).
  */
 export const rejectContract = async (
@@ -1166,8 +1174,8 @@ export const rejectContract = async (
   actor: ContractActor,
   reason: unknown,
 ): Promise<ContractDetail> => {
-  if (!['Admin', 'CEO'].includes(actor.role)) {
-    throw new AppError('Bạn không có quyền từ chối hợp đồng.', 403, ERROR_CODES.FORBIDDEN);
+  if (actor.role !== 'CEO') {
+    throw new AppError('Chỉ có Giám đốc điều hành (CEO - Lê Đắc Luật) mới có quyền từ chối hợp đồng.', 403, ERROR_CODES.FORBIDDEN);
   }
 
   const text = typeof reason === 'string' ? reason.trim() : '';
@@ -1181,7 +1189,7 @@ export const rejectContract = async (
   return transition(
     id,
     actor,
-    ['Admin', 'CEO'],
+    ['CEO'],
     ['PendingApproval'],
     'Rejected',
     false,

@@ -247,6 +247,15 @@ const buildCustomerDashboard = async (customerId?: number) => {
     color: orderColor[String(row.status)] ?? '#7a8fa6',
   }));
 
+  const customerPeriodicRows = await query(
+    `SELECT pcs.id, pcs.cycle_year, pcs.scheduled_date, d.name AS device_name, pcs.status
+     FROM periodic_calibration_schedules pcs
+     JOIN devices d ON d.id = pcs.device_id
+     WHERE pcs.customer_id = $1 AND pcs.scheduled_date <= CURRENT_DATE + INTERVAL '30 days'
+     ORDER BY pcs.scheduled_date ASC LIMIT 5`,
+    [customerId],
+  );
+
   const notifications: Row[] = [];
   if (expired > 0) {
     notifications.push({
@@ -264,6 +273,15 @@ const buildCustomerDashboard = async (customerId?: number) => {
       tone: 'warning',
       text: `${expiring} thiết bị đến hạn trong 30 ngày tới.`,
       time: 'Cập nhật theo ngày hạn',
+    });
+  }
+  for (const p of customerPeriodicRows) {
+    notifications.push({
+      id: `customer-periodic-${p.id}`,
+      icon: '⏰',
+      tone: 'info',
+      text: `Thiết bị "${p.device_name}" sắp đến kỳ hiệu chuẩn Năm ${p.cycle_year} (dự kiến ${toISODate(p.scheduled_date)}). ISOCAL đang chuẩn bị tiếp nhận & thực hiện.`,
+      time: 'Hiệu chuẩn định kỳ',
     });
   }
   if (activeRequests > 0) {
@@ -377,7 +395,20 @@ const buildCustomerDashboard = async (customerId?: number) => {
 };
 
 const buildAdminDashboard = async () => {
-  const [accountStats, roleRows, customerRows, requestRows, standardRows, procedureRows, reviewRows, recentAccounts, recentRequests, recentCertificates, recentContracts] =
+  const [
+    accountStats,
+    roleRows,
+    customerRows,
+    requestRows,
+    standardRows,
+    procedureRows,
+    reviewRows,
+    recentAccounts,
+    recentRequests,
+    recentCertificates,
+    recentContracts,
+    pendingContracts,
+  ] =
     await Promise.all([
       query(
         `SELECT COUNT(*)::int AS total,
@@ -418,6 +449,9 @@ const buildAdminDashboard = async () => {
       query(
         `SELECT contract_code, status, created_at FROM contracts ORDER BY id DESC LIMIT 3`,
       ),
+      query(
+        `SELECT id, contract_code, status, created_at FROM contracts WHERE status = 'PendingApproval' ORDER BY id DESC LIMIT 5`,
+      ),
     ]);
 
   const stats = accountStats[0] ?? {};
@@ -435,6 +469,13 @@ const buildAdminDashboard = async () => {
   const now = new Date();
 
   const activityLog: Row[] = [
+    ...pendingContracts.map((row) => ({
+      id: `contract-pending-${row.contract_code}`,
+      icon: '⚖️',
+      tone: 'warning',
+      text: `Hợp đồng ${String(row.contract_code ?? '')} đang chờ CEO (Lê Đắc Luật) phê duyệt & ký số.`,
+      time: relativeTime(row.created_at),
+    })),
     ...recentRequests.map((row) => ({
       id: `sr-${row.id}`,
       icon: '⌁',
@@ -916,6 +957,26 @@ const buildSalesDashboard = async (salesAccountId?: number) => {
     });
   }
 
+  const salesPeriodicRows = await query(
+    `SELECT pcs.id, pcs.cycle_year, pcs.scheduled_date, d.name AS device_name, c.company_name, pcs.status
+     FROM periodic_calibration_schedules pcs
+     JOIN devices d ON d.id = pcs.device_id
+     JOIN customers c ON c.id = pcs.customer_id
+     WHERE (c.assigned_sales_id = $1 OR $1 = -1)
+       AND pcs.scheduled_date <= CURRENT_DATE + INTERVAL '30 days'
+     ORDER BY pcs.scheduled_date ASC LIMIT 5`,
+    [scope],
+  );
+  for (const p of salesPeriodicRows) {
+    notifications.push({
+      id: `periodic-sales-${p.id}`,
+      icon: '⏰',
+      tone: 'info',
+      text: `HĐ định kỳ: Khách hàng ${p.company_name} có thiết bị "${p.device_name}" đến kỳ hiệu chuẩn Năm ${p.cycle_year} (${toISODate(p.scheduled_date)}).`,
+      time: 'CRM Định kỳ',
+    });
+  }
+
   return {
     salesProfile: {
       name: String(profile.full_name ?? ''),
@@ -1280,7 +1341,16 @@ const buildWarehouseDashboard = async (accountId?: number) => {
 };
 
 const buildReviewerDashboard = async () => {
-  const [workOrderRows, sealRows, standardRows, procedureRows, reviewRows, attentionRows, appraisalRows] =
+  const [
+    workOrderRows,
+    sealRows,
+    standardRows,
+    procedureRows,
+    reviewRows,
+    attentionRows,
+    appraisalRows,
+    periodicScheduleRows,
+  ] =
     await Promise.all([
       query(
         `SELECT
@@ -1324,12 +1394,23 @@ const buildReviewerDashboard = async () => {
          ORDER BY cr.submitted_at DESC NULLS LAST LIMIT 1`,
       ),
       query("SELECT COUNT(*)::int AS total FROM service_requests WHERE status IN ('PendingTechnicalReview', 'New')"),
+      query(
+        `SELECT pcs.id, pcs.cycle_year, pcs.scheduled_date, d.name AS device_name, c.company_name, pcs.work_order_id, wo.status AS wo_status
+         FROM periodic_calibration_schedules pcs
+         JOIN devices d ON d.id = pcs.device_id
+         JOIN customers c ON c.id = pcs.customer_id
+         LEFT JOIN work_orders wo ON wo.id = pcs.work_order_id
+         WHERE pcs.scheduled_date <= CURRENT_DATE + INTERVAL '30 days'
+           AND (pcs.status = 'Scheduled' OR (pcs.status = 'WorkOrderCreated' AND (wo.status = 'Open' OR wo.status IS NULL)))
+         ORDER BY pcs.scheduled_date ASC LIMIT 5`,
+      ),
     ]);
 
   const workOrders = workOrderRows[0] ?? {};
   const seals = sealRows[0] ?? {};
   const standards = standardRows[0] ?? {};
   const pendingAppraisals = toInt(appraisalRows[0]?.total);
+  const periodicSchedules = periodicScheduleRows || [];
   const attention: Row[] = [];
 
   if (pendingAppraisals > 0) {
@@ -1362,6 +1443,14 @@ const buildReviewerDashboard = async () => {
     });
   }
 
+  for (const p of periodicSchedules) {
+    attention.push({
+      id: `periodic-tech-${p.id}`,
+      text: `Hiệu chuẩn định kỳ Năm ${p.cycle_year}: ${p.company_name} - ${p.device_name} (Hạn: ${toISODate(p.scheduled_date)}) · ${p.work_order_id ? 'Đã tạo Lệnh #' + p.work_order_id + ', cần phân công KTV & chuẩn' : 'Sắp đến hạn, cần phân công'}`,
+      tone: 'warning',
+    });
+  }
+
   return {
     reviewer: {
       workOrdersRunning:
@@ -1374,6 +1463,7 @@ const buildReviewerDashboard = async () => {
       pendingRecords: toInt(reviewRows[0]?.total),
       pendingAppraisals,
       procedureDrafts: toInt(procedureRows[0]?.total),
+      periodicSchedulesDue: periodicSchedules.length,
       unreadCount: 0,
       attention,
     },

@@ -28,6 +28,7 @@ import ContractListPage from '../features/contracts/ContractListPage.jsx';
 import ContractFormPage from '../features/contracts/ContractFormPage.jsx';
 import ContractDetailPage from '../features/contracts/ContractDetailPage.jsx';
 import SalesWorkOrderListPage from '../features/sales/work-orders/SalesWorkOrderListPage.jsx';
+import CrmPeriodicSchedulesPage from '../features/sales/crm/CrmPeriodicSchedulesPage.jsx';
 import WarehouseDashboardPage from '../features/dashboards/warehouse/WarehouseDashboardPage.jsx';
 import SalesLayout from '../layouts/SalesLayout.jsx';
 import WarehouseLayout from '../layouts/WarehouseLayout.jsx';
@@ -249,6 +250,7 @@ const salesRoutes = [
       { path: 'contracts/:id', element: <ContractDetailPage basePath="/internal/sales/contracts" /> },
       { path: 'contracts/:id/edit', element: <ContractFormPage basePath="/internal/sales/contracts" /> },
       { path: 'work-orders', element: <SalesWorkOrderListPage /> },
+      { path: 'crm-schedules', element: <CrmPeriodicSchedulesPage /> },
       { path: 'profile', element: <ProfilePage /> },
     ],
   },
@@ -318,6 +320,7 @@ const internalRoutes = [
           { path: 'technical-appraisals', element: <TechnicalAppraisalPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'assignments', element: <AssignmentsPage /> },
+          { path: 'crm-schedules', element: <CrmPeriodicSchedulesPage /> },
           { path: 'service-types', element: <ServiceTypesPage /> },
           { path: 'procedures', element: <ProceduresPage /> },
           { path: 'procedures/new', element: <ProcedureHeaderPage /> },

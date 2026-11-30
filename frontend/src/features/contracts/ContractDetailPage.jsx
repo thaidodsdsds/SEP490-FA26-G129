@@ -320,7 +320,7 @@ function ContractDetailPage({ basePath }) {
               onClick={() =>
                 runAction(submitContractApi, {
                   title: 'Xác nhận gửi duyệt hợp đồng',
-                  message: 'Gửi hợp đồng cho Admin/CEO duyệt? Sau khi gửi, Sales không thể chỉnh sửa.',
+                  message: 'Gửi hợp đồng cho CEO (Lê Đắc Luật) duyệt & ký số? Sau khi gửi, Sales không thể chỉnh sửa.',
                   confirmText: 'Gửi duyệt ngay',
                   confirmVariant: 'primary',
                 })
@@ -337,15 +337,15 @@ function ContractDetailPage({ basePath }) {
               disabled={busy}
               onClick={() =>
                 runAction(approveContractApi, {
-                  title: 'Phê duyệt & Ký số cho Bên B',
-                  message: 'Duyệt và ký số cho Bên B? Hợp đồng sẽ chuyển sang trạng thái Đã duyệt và sẵn sàng gửi khách hàng.',
+                  title: 'CEO Phê duyệt & Ký số cho Bên B (ISOCAL)',
+                  message: 'Duyệt và ký số đại diện Bên B (Lê Đắc Luật - Tổng Giám đốc)? Hợp đồng sẽ chuyển sang trạng thái Đã duyệt và sẵn sàng gửi khách hàng.',
                   confirmText: 'Duyệt & Ký số ngay',
                   confirmVariant: 'success',
                 })
               }
               type="button"
             >
-              Duyệt &amp; Ký số
+              Duyệt &amp; Ký số (CEO)
             </button>
           )}
 

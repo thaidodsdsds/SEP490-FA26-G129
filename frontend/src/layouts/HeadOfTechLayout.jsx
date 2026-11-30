@@ -13,6 +13,7 @@ const links = [
       { to: '/internal/head-of-tech/technical-appraisals', label: 'Thẩm định yêu cầu' },
       { to: '/internal/head-of-tech/work-orders', label: 'Work Order' },
       { to: '/internal/head-of-tech/assignments', label: 'Phân công thiết bị' },
+      { to: '/internal/head-of-tech/crm-schedules', label: 'Lịch định kỳ (CRM)' },
     ],
   },
   {
