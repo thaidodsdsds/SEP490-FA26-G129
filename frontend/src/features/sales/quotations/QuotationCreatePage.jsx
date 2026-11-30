@@ -544,17 +544,7 @@ function QuotationCreatePage() {
                   ? ` với tổng tiền ${formatCurrency(lockedQuotation.total_amount)}`
                   : ''}
                 . Hệ thống đã khóa tạo trùng bản ghi mới — chỉ mở lập lại báo giá khi báo giá hiện tại bị khách hàng <b>Rejected</b>.
-                {lockedQuotation.id && (
-                  <span style={{ display: 'block', marginTop: '8px' }}>
-                    <Link
-                      className="button button-primary"
-                      style={{ fontSize: '0.8rem', padding: '6px 14px' }}
-                      to={`/internal/sales/quotations/${lockedQuotation.id}`}
-                    >
-                      🔗 Mở xem & Sao chép link gửi khách ({lockedQuotation.quotation_code}) →
-                    </Link>
-                  </span>
-                )}
+               
               </span>
             )}
           </p>
