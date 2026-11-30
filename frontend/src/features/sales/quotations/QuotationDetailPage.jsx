@@ -10,6 +10,7 @@ import {
   rejectQuotationApi,
   sendDraftQuotationApi,
 } from '../../../services/quotation-service.js';
+import ConfirmModal from '../../../components/ui/ConfirmModal.jsx';
 import './quotation-detail.css';
 
 const formatDate = (dateString) => {
@@ -106,6 +107,7 @@ function QuotationDetailPage({ role = 'sales' }) {
   const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [confirmEmailOpen, setConfirmEmailOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -253,10 +255,12 @@ function QuotationDetailPage({ role = 'sales' }) {
     }
   };
 
-  const handleSendEmail = async () => {
-    if (!window.confirm(`Gửi email thông báo báo giá kèm link duyệt trực tuyến tới khách hàng ${quotation.customer?.company_name}?`)) {
-      return;
-    }
+  const handleSendEmail = () => {
+    setConfirmEmailOpen(true);
+  };
+
+  const handleConfirmSendEmail = async () => {
+    setConfirmEmailOpen(false);
     setSharing(true);
     try {
       const res = await fetch(`/api/v1/public/staff/quotations/${quotation.id}/send-email`, {
@@ -267,7 +271,7 @@ function QuotationDetailPage({ role = 'sales' }) {
       if (!res.ok) throw new Error(data.message || 'Không thể gửi email.');
       showToast(data.data?.message || 'Đã gửi email báo giá thành công!');
     } catch (err) {
-      alert(`Lỗi: ${err.message}`);
+      showToast(`Lỗi: ${err.message}`);
     } finally {
       setSharing(false);
     }
@@ -1114,6 +1118,18 @@ function QuotationDetailPage({ role = 'sales' }) {
           </div>
         </div>
       )}
+
+      {/* Modal: Confirm Send Quotation Email */}
+      <ConfirmModal
+        busy={sharing}
+        confirmText="Gửi email ngay"
+        isOpen={confirmEmailOpen}
+        message={`Hệ thống sẽ gửi email thông báo báo giá kèm đường dẫn duyệt trực tuyến tới khách hàng ${quotation?.customer?.company_name || 'Khách hàng'}.`}
+        onCancel={() => setConfirmEmailOpen(false)}
+        onConfirm={handleConfirmSendEmail}
+        title="Xác nhận gửi email báo giá"
+        variant="primary"
+      />
     </div>
   );
 }

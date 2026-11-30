@@ -8,6 +8,7 @@ import {
 import Modal from '../../shared/Modal.jsx';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
+import ConfirmModal from '../../../../components/ui/ConfirmModal.jsx';
 
 const MEASUREMENT_FIELDS = [
   { value: '', label: '-- Tất cả lĩnh vực --' },
@@ -24,6 +25,7 @@ function TechnicalAppraisalPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('pending'); // 'pending' | 'approved' | 'rejected' | 'all'
   const [feedback, setFeedback] = useState(null);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
 
   // Danh mục Quy trình
   const [procedures, setProcedures] = useState([]);
@@ -249,12 +251,14 @@ function TechnicalAppraisalPage() {
     }
   };
 
-  const handleReject = async () => {
+  const handleReject = () => {
     if (!selectedRequest) return;
-    if (!window.confirm(`Bạn có chắc chắn muốn TỪ CHỐI yêu cầu hiệu chuẩn "${selectedRequest.request_code}" do không khả thi kỹ thuật?`)) {
-      return;
-    }
+    setRejectModalOpen(true);
+  };
 
+  const handleConfirmReject = async () => {
+    if (!selectedRequest) return;
+    setRejectModalOpen(false);
     setSubmitting(true);
     try {
       await submitTechnicalAppraisalApi(selectedRequest.id, {
@@ -768,6 +772,18 @@ function TechnicalAppraisalPage() {
           </div>
         </Modal>
       )}
+
+      {/* Modal: Confirm Reject Request */}
+      <ConfirmModal
+        busy={submitting}
+        confirmText="Xác nhận từ chối"
+        isOpen={rejectModalOpen}
+        message={`Bạn có chắc chắn muốn TỪ CHỐI yêu cầu hiệu chuẩn "${selectedRequest?.request_code}" do không khả thi kỹ thuật?`}
+        onCancel={() => setRejectModalOpen(false)}
+        onConfirm={handleConfirmReject}
+        title="Xác nhận từ chối thẩm định kỹ thuật"
+        variant="danger"
+      />
     </ReviewerPageShell>
   );
 }
