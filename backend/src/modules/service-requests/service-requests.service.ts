@@ -1044,9 +1044,9 @@ export const submitForTechnicalAppraisal = async (
   note?: string,
 ): Promise<ServiceRequestDetailResult> => {
   const serviceRequestRepo = dataSource.getRepository(ServiceRequest);
+  const itemRepo = dataSource.getRepository(ServiceRequestItem);
   const req = await serviceRequestRepo.findOne({
     where: { id },
-    relations: { customer: true, items: true },
   });
 
   if (!req) {
@@ -1061,17 +1061,22 @@ export const submitForTechnicalAppraisal = async (
     );
   }
 
-  if (!req.items || req.items.length === 0) {
+  const itemsCount = await itemRepo.count({ where: { service_request_id: id } });
+  if (itemsCount === 0) {
     throw new AppError('Phiếu yêu cầu không có thiết bị nào để thẩm định.', 400, ERROR_CODES.BAD_REQUEST);
   }
 
-  req.status = 'PendingTechnicalReview';
+  let specialNotes = req.special_notes;
   if (note && note.trim()) {
     const formatted = `[Gửi Kỹ thuật thẩm định: ${note.trim()}]`;
-    req.special_notes = req.special_notes ? `${req.special_notes}\n${formatted}` : formatted;
+    specialNotes = specialNotes ? `${specialNotes}\n${formatted}` : formatted;
   }
 
-  await serviceRequestRepo.save(req);
+  await serviceRequestRepo.update(id, {
+    status: 'PendingTechnicalReview',
+    special_notes: specialNotes,
+  });
+
   return getServiceRequestDetail(id);
 };
 
@@ -1088,7 +1093,6 @@ export const reviewTechnicalAppraisal = async (
 
   const req = await serviceRequestRepo.findOne({
     where: { id },
-    relations: { customer: true, items: true },
   });
 
   if (!req) {
@@ -1103,28 +1107,26 @@ export const reviewTechnicalAppraisal = async (
     );
   }
 
+  const existingItems = await itemRepo.find({ where: { service_request_id: id } });
   const { decision, technical_review_note, items } = input;
 
   if (decision === 'Reject') {
-    req.status = 'TechnicalRejected';
-    req.technical_reviewed_by = reviewerId;
-    req.technical_reviewed_at = new Date();
-    req.technical_review_note = technical_review_note || 'Kỹ thuật từ chối yêu cầu do không khả thi/không đáp ứng chuẩn đo.';
-
-    if (req.items && req.items.length > 0) {
-      for (const item of req.items) {
-        item.status = 'TechnicalRejected';
-        await itemRepo.save(item);
-      }
+    for (const item of existingItems) {
+      await itemRepo.update(item.id, { status: 'TechnicalRejected' });
     }
 
-    await serviceRequestRepo.save(req);
+    await serviceRequestRepo.update(id, {
+      status: 'TechnicalRejected',
+      technical_reviewed_by: reviewerId,
+      technical_reviewed_at: new Date(),
+      technical_review_note: technical_review_note || 'Kỹ thuật từ chối yêu cầu do không khả thi/không đáp ứng chuẩn đo.',
+    });
     return getServiceRequestDetail(id);
   }
 
   // Decision === 'Approve'
   if (items && Array.isArray(items)) {
-    const itemMap = new Map(req.items.map((i) => [i.id, i]));
+    const itemMap = new Map(existingItems.map((i) => [i.id, i]));
     const procRepo = dataSource.getRepository(CalibrationProcedure);
     const receivedItemIds = new Set<number>();
 
@@ -1142,20 +1144,20 @@ export const reviewTechnicalAppraisal = async (
         }
 
         await itemRepo.update(targetItem.id, {
-          service_request_id: req.id,
+          service_request_id: id,
           service_type_id: serviceTypeId,
           procedure_id: itemInput.procedure_id || null,
           master_standard_id: itemInput.master_standard_id || null,
           technical_note: itemInput.technical_note !== undefined ? itemInput.technical_note : targetItem.technical_note,
           status: itemInput.feasibility_status === 'Rejected' ? 'TechnicalRejected' : 'TechnicallyApproved',
         });
-      } else if (!itemInput.service_request_item_id && itemInput.device_id && itemInput.procedure_id) {
+      } else if (itemInput.device_id && itemInput.procedure_id) {
         // Trưởng phòng Kỹ thuật bốc thêm Quy trình (SOP) cho thiết bị
         const proc = await procRepo.findOne({ where: { id: itemInput.procedure_id } });
         const serviceTypeId = proc?.service_type_id || itemInput.service_type_id || 1;
 
         const insertRes = await itemRepo.insert({
-          service_request_id: req.id,
+          service_request_id: id,
           device_id: itemInput.device_id,
           service_type_id: serviceTypeId,
           procedure_id: itemInput.procedure_id,
@@ -1169,7 +1171,7 @@ export const reviewTechnicalAppraisal = async (
     }
 
     // Xoá những hạng mục mà Kỹ thuật trưởng đã xoá khỏi danh sách thẩm định (nếu có)
-    for (const oldItem of req.items) {
+    for (const oldItem of existingItems) {
       if (!receivedItemIds.has(oldItem.id)) {
         await itemRepo.delete(oldItem.id);
       }
@@ -1177,12 +1179,13 @@ export const reviewTechnicalAppraisal = async (
   }
 
   const hasApprovedItem = items && items.some((i) => i.feasibility_status === 'Approved');
-  req.status = hasApprovedItem ? 'TechnicallyApproved' : 'TechnicalRejected';
-  req.technical_reviewed_by = reviewerId;
-  req.technical_reviewed_at = new Date();
-  req.technical_review_note = technical_review_note || (hasApprovedItem ? 'Đã thẩm định và xác nhận phương án kỹ thuật khả thi.' : 'Không khả thi về mặt kỹ thuật.');
+  await serviceRequestRepo.update(id, {
+    status: hasApprovedItem ? 'TechnicallyApproved' : 'TechnicalRejected',
+    technical_reviewed_by: reviewerId,
+    technical_reviewed_at: new Date(),
+    technical_review_note: technical_review_note || (hasApprovedItem ? 'Đã thẩm định và xác nhận phương án kỹ thuật khả thi.' : 'Không khả thi về mặt kỹ thuật.'),
+  });
 
-  await serviceRequestRepo.save(req);
   return getServiceRequestDetail(id);
 };
 

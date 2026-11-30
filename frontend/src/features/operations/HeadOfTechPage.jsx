@@ -6,6 +6,7 @@ import {
   getWorkOrderAssignmentsListApi,
   saveWorkOrderAssignmentApi,
 } from '../../services/work-order-service.js';
+import ConfirmModal from '../../components/ui/ConfirmModal.jsx';
 import './operations.css';
 
 const FOCUSABLE_SELECTOR =
@@ -297,6 +298,129 @@ function HeadOfTechPage() {
     setAssignment((current) => ({ ...current, [name]: value }));
   };
 
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    title: '',
+    message: '',
+    confirmText: 'Xác nhận',
+    confirmVariant: 'danger',
+    onConfirm: null,
+  });
+
+  const closeConfirmModal = () =>
+    setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+
+  // Phân chia Chuẩn đối chứng theo từng lĩnh vực đo lường (ISO/IEC 17025)
+  const categorizedStandards = useMemo(() => {
+    const groups = {
+      'Điện - Điện từ': [],
+      'Nhiệt độ - Độ ẩm': [],
+      'Độ dài - Hình học': [],
+      'Khối lượng - Lực': [],
+      'Áp suất - Cơ học': [],
+      'Lĩnh vực khác': [],
+    };
+
+    for (const s of resources.master_standards) {
+      const text = `${s.name} ${s.accuracy_class || ''}`.toLowerCase();
+      if (
+        text.includes('điện') ||
+        text.includes('dòng') ||
+        text.includes('trở') ||
+        text.includes('fluke 55') ||
+        text.includes('5322a') ||
+        text.includes('calibrator') ||
+        text.includes('tần số') ||
+        text.includes('công tơ')
+      ) {
+        groups['Điện - Điện từ'].push(s);
+      } else if (
+        text.includes('nhiệt') ||
+        text.includes('ẩm') ||
+        text.includes('pt100') ||
+        text.includes('blackbody') ||
+        text.includes('°c') ||
+        text.includes('bể ổn nhiệt') ||
+        text.includes('hygro')
+      ) {
+        groups['Nhiệt độ - Độ ẩm'].push(s);
+      } else if (
+        text.includes('thước') ||
+        text.includes('độ dài') ||
+        text.includes('căn mẫu') ||
+        text.includes('mitutoyo') ||
+        text.includes('chiều dài') ||
+        text.includes('độ phẳng') ||
+        text.includes('height master') ||
+        text.includes('comparator') ||
+        text.includes('quang học')
+      ) {
+        groups['Độ dài - Hình học'].push(s);
+      } else if (
+        text.includes('cân') ||
+        text.includes('quả cân') ||
+        text.includes('khối lượng') ||
+        text.includes('lực') ||
+        text.includes('mettler')
+      ) {
+        groups['Khối lượng - Lực'].push(s);
+      } else if (
+        text.includes('áp suất') ||
+        text.includes('áp kế') ||
+        text.includes('bar') ||
+        text.includes('torque') ||
+        text.includes('mô-men') ||
+        text.includes('van') ||
+        text.includes('venturi') ||
+        text.includes('prosim')
+      ) {
+        groups['Áp suất - Cơ học'].push(s);
+      } else {
+        groups['Lĩnh vực khác'].push(s);
+      }
+    }
+    return Object.entries(groups).filter(([_, items]) => items.length > 0);
+  }, [resources.master_standards]);
+
+  // Điều hướng tuần trong bảng thời khóa biểu của modal
+  const [modalWeekStart, setModalWeekStart] = useState(() => getMonday(new Date()));
+
+  const modalWeekDays = useMemo(() => {
+    const days = [];
+    const dayNames = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(modalWeekStart);
+      d.setDate(d.getDate() + i);
+      d.setHours(0, 0, 0, 0);
+      const isToday = d.getTime() === today.getTime();
+      const dateStr = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+      days.push({
+        index: i,
+        dayName: dayNames[i],
+        shortName: i === 6 ? 'CN' : `T${i + 2}`,
+        date: d,
+        dateStr,
+        isToday,
+      });
+    }
+    return days;
+  }, [modalWeekStart]);
+
+  const handleQuickPickDay = (dayDate) => {
+    const start = new Date(dayDate);
+    start.setHours(8, 30, 0, 0);
+    const end = new Date(dayDate);
+    end.setHours(11, 30, 0, 0);
+    setAssignment((current) => ({
+      ...current,
+      scheduledStart: toInputDateTime(start),
+      scheduledEnd: toInputDateTime(end),
+    }));
+  };
+
   // Find currently selected master standard for instant validation feedback
   const selectedStandard = useMemo(() => {
     if (!assignment?.masterStandardId) return null;
@@ -538,24 +662,32 @@ function HeadOfTechPage() {
   };
 
   // Delete Assignment (Hủy phân công)
-  const handleDeleteAssignment = async () => {
+  const handleDeleteAssignment = () => {
     if (!assignment?.assignmentId) return;
-    if (!window.confirm('Bạn có chắc chắn muốn hủy phân công cho thiết bị này?')) return;
-
-    setSaving(true);
-    try {
-      await deleteWorkOrderAssignmentApi(assignment.assignmentId);
-      setFeedback({
-        message: `Đã hủy phân công cho thiết bị "${assignment.device}".`,
-        tone: 'success',
-      });
-      setAssignment(null);
-      await loadData();
-    } catch (err) {
-      setFormError(err?.response?.data?.error?.message || 'Không thể hủy phân công.');
-    } finally {
-      setSaving(false);
-    }
+    setConfirmModal({
+      isOpen: true,
+      title: 'Hủy phân công thiết bị',
+      message: `Bạn có chắc chắn muốn hủy phân công cho thiết bị "${assignment.device}"? Thiết bị sẽ chuyển về trạng thái Chờ phân công.`,
+      confirmText: 'Hủy phân công ngay',
+      confirmVariant: 'danger',
+      onConfirm: async () => {
+        setSaving(true);
+        try {
+          await deleteWorkOrderAssignmentApi(assignment.assignmentId);
+          setFeedback({
+            message: `Đã hủy phân công cho thiết bị "${assignment.device}".`,
+            tone: 'success',
+          });
+          setAssignment(null);
+          closeConfirmModal();
+          await loadData();
+        } catch (err) {
+          setFormError(err?.response?.data?.error?.message || 'Không thể hủy phân công.');
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   return (
@@ -1431,20 +1563,27 @@ function HeadOfTechPage() {
               initial={{ opacity: 0, scale: 0.96, y: 8 }}
               ref={assignmentModalRef}
               role="dialog"
-              style={{ maxWidth: '640px', width: '100%', padding: '24px 28px' }}
+              style={{
+                maxWidth: '1060px',
+                width: '95vw',
+                maxHeight: '92vh',
+                overflowY: 'auto',
+                padding: '24px 28px',
+                borderRadius: '16px',
+              }}
               tabIndex={-1}
               transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
             >
               {/* Modal Header */}
-              <div className="modal-heading">
+              <div className="modal-heading" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '14px', marginBottom: '18px' }}>
                 <div>
-                  <p className="eyebrow">WORK ORDER {assignment.orderCode}</p>
-                  <h2 id="assignment-modal-title" style={{ fontSize: '1.3rem', margin: '4px 0' }}>
-                    Phân công thiết bị
+                  <p className="eyebrow" style={{ color: '#0284c7', fontWeight: 700 }}>WORK ORDER {assignment.orderCode}</p>
+                  <h2 id="assignment-modal-title" style={{ fontSize: '1.35rem', margin: '4px 0', color: '#0f172a' }}>
+                    Phân công Kỹ thuật viên &amp; Chuẩn đo lường
                   </h2>
-                  <p style={{ color: '#475569', fontSize: '0.82rem' }}>
-                    <strong>{assignment.device}</strong>
-                    {assignment.model ? ` (Model: ${assignment.model})` : ''} · {assignment.customer}
+                  <p style={{ color: '#475569', fontSize: '0.85rem', margin: 0 }}>
+                    Thiết bị: <strong style={{ color: '#0f172a' }}>{assignment.device}</strong>
+                    {assignment.model ? ` (Model: ${assignment.model})` : ''} · Khách hàng: <strong style={{ color: '#0369a1' }}>{assignment.customer}</strong>
                   </p>
                 </div>
                 <button
@@ -1452,376 +1591,418 @@ function HeadOfTechPage() {
                   className="icon-button"
                   disabled={saving}
                   onClick={() => setAssignment(null)}
+                  style={{ fontSize: '1.4rem' }}
                   type="button"
                 >
                   ×
                 </button>
               </div>
 
-              {/* Form */}
+              {/* Form & Schedule Grid */}
               <form className="assignment-form" onSubmit={handleSaveAssignment}>
-                {/* 1. Chọn Kỹ thuật viên & Xem mức độ công việc */}
-                <div style={{ marginBottom: '14px' }}>
-                  <label htmlFor="assignee">
-                    1. Kỹ thuật viên phụ trách <span>*</span>
-                  </label>
-                  <select
-                    id="assignee"
-                    name="technicianId"
-                    onChange={updateAssignmentField}
-                    required
-                    value={assignment.technicianId}
-                  >
-                    <option value="">-- Chọn kỹ thuật viên phụ trách --</option>
-                    {resources.technicians.map((t) => (
-                      <option key={t.id} value={String(t.id)}>
-                        {t.full_name} · [{t.workload?.workload_text || 'Rảnh'}] ({t.role_name})
-                      </option>
-                    ))}
-                  </select>
-
-                  {/* Selected Technician Workload & Schedule Inspection Card */}
-                  {selectedTechnician && (
-                    <div
-                      style={{
-                        marginTop: '8px',
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        background: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '0.78rem',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                        }}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))', gap: '26px' }}>
+                  {/* ── CỘT TRÁI: FORM ĐIỀU PHỐI ── */}
+                  <div>
+                    {/* 1. Chọn Kỹ thuật viên */}
+                    <div style={{ marginBottom: '16px' }}>
+                      <label htmlFor="assignee" style={{ fontWeight: 700, fontSize: '0.86rem', display: 'block', marginBottom: '6px' }}>
+                        1. Kỹ thuật viên phụ trách <span style={{ color: '#dc2626' }}>*</span>
+                      </label>
+                      <select
+                        id="assignee"
+                        name="technicianId"
+                        onChange={updateAssignmentField}
+                        required
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.88rem' }}
+                        value={assignment.technicianId}
                       >
-                        <div>
-                          <strong style={{ color: '#0f172a' }}>{selectedTechnician.full_name}</strong> ·{' '}
-                          <span style={{ color: '#64748b' }}>{selectedTechnician.email}</span>
-                        </div>
-                        {selectedTechnician.workload && (
-                          <span
-                            className={`workload-badge ${getWorkloadBadgeClass(
-                              selectedTechnician.workload.workload_level,
-                            )}`}
-                          >
-                            ● {selectedTechnician.workload.workload_text}
-                          </span>
-                        )}
-                      </div>
+                        <option value="">-- Chọn kỹ thuật viên phụ trách --</option>
+                        {resources.technicians.map((t) => (
+                          <option key={t.id} value={String(t.id)}>
+                            {t.full_name} ({t.role_name})
+                          </option>
+                        ))}
+                      </select>
 
-                      {/* Workload counts */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          gap: '14px',
-                          marginTop: '6px',
-                          fontSize: '0.74rem',
-                          color: '#475569',
-                        }}
-                      >
-                        <span>
-                          Chờ làm: <strong>{selectedTechnician.workload?.assigned_count || 0}</strong>
-                        </span>
-                        <span>
-                          Đang đo: <strong>{selectedTechnician.workload?.in_progress_count || 0}</strong>
-                        </span>
-                        <span>
-                          Đã xong: <strong>{selectedTechnician.workload?.completed_count || 0}</strong>
-                        </span>
-                      </div>
-
-                      {/* Schedule timeline for this tech */}
-                      <div
-                        style={{
-                          marginTop: '8px',
-                          borderTop: '1px dashed #cbd5e1',
-                          paddingTop: '6px',
-                        }}
-                      >
+                      {selectedTechnician && (
                         <div
                           style={{
-                            fontWeight: 600,
-                            color: '#334155',
-                            fontSize: '0.74rem',
-                            marginBottom: '4px',
+                            marginTop: '6px',
+                            padding: '6px 10px',
+                            borderRadius: '6px',
+                            background: '#f8fafc',
+                            border: '1px solid #e2e8f0',
+                            fontSize: '0.78rem',
+                            color: '#475569',
                           }}
                         >
-                          🗓️ Các ca đã được xếp lịch của KTV này ({selectedTechnician.schedules?.length || 0}):
+                          Email: <strong>{selectedTechnician.email}</strong> · SĐT: <strong>{selectedTechnician.phone || 'Chưa cập nhật'}</strong>
                         </div>
-                        {selectedTechnician.schedules && selectedTechnician.schedules.length > 0 ? (
-                          <div
+                      )}
+                    </div>
+
+                    {/* 2. Chọn Chuẩn đối chứng - CHIA THEO LĨNH VỰC */}
+                    <div style={{ marginBottom: '16px' }}>
+                      <label htmlFor="standard" style={{ fontWeight: 700, fontSize: '0.86rem', display: 'block', marginBottom: '6px' }}>
+                        2. Chuẩn đối chứng (Phân chia theo lĩnh vực ISO 17025) <span style={{ color: '#dc2626' }}>*</span>
+                      </label>
+                      <select
+                        id="standard"
+                        name="masterStandardId"
+                        onChange={updateAssignmentField}
+                        required
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.88rem' }}
+                        value={assignment.masterStandardId}
+                      >
+                        <option value="">-- Chọn chuẩn đối chứng còn hạn hiệu chuẩn --</option>
+                        {categorizedStandards.map(([groupName, items]) => (
+                          <optgroup key={groupName} label={`📂 Lĩnh vực: ${groupName} (${items.length} chuẩn)`}>
+                            {items.map((s) => (
+                              <option
+                                disabled={!s.is_valid}
+                                key={s.id}
+                                style={{ color: s.is_valid ? '#0f172a' : '#94a3b8' }}
+                                value={String(s.id)}
+                              >
+                                {s.name} (SN: {s.serial_number}) · Cấp {s.accuracy_class} —{' '}
+                                {s.is_valid
+                                  ? `[Còn hạn đến ${formatDate(s.calibration_expiry)}]`
+                                  : `[HẾT HẠN từ ${formatDate(s.calibration_expiry)}]`}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+
+                      {/* Standard Expiry Banner */}
+                      {selectedStandard && (
+                        <div
+                          style={{
+                            marginTop: '8px',
+                            padding: '10px 14px',
+                            borderRadius: '8px',
+                            background: selectedStandard.is_valid ? '#f0fdf4' : '#fef2f2',
+                            border: `1px solid ${selectedStandard.is_valid ? '#bbf7d0' : '#fecaca'}`,
+                            fontSize: '0.78rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                          }}
+                        >
+                          <div>
+                            <strong>{selectedStandard.name}</strong> (SN: {selectedStandard.serial_number})
+                            <div style={{ color: '#475569', marginTop: '2px' }}>
+                              Cấp chính xác: <strong>{selectedStandard.accuracy_class}</strong>
+                            </div>
+                          </div>
+                          <span
                             style={{
-                              maxHeight: '110px',
-                              overflowY: 'auto',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '4px',
+                              fontWeight: 700,
+                              color: selectedStandard.is_valid ? '#166534' : '#991b1b',
+                              background: selectedStandard.is_valid ? '#dcfce7' : '#fee2e2',
+                              padding: '3px 8px',
+                              borderRadius: '6px',
                             }}
                           >
-                            {selectedTechnician.schedules.map((sc) => (
-                              <div
-                                key={sc.assignment_id}
-                                style={{
-                                  padding: '4px 8px',
-                                  borderRadius: '4px',
-                                  background:
-                                    sc.status === 'InProgress'
-                                      ? '#fefce8'
-                                      : sc.status === 'Completed'
-                                      ? '#f0fdf4'
-                                      : '#ffffff',
-                                  border: '1px solid #e2e8f0',
-                                  fontSize: '0.72rem',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                }}
-                              >
-                                <div>
-                                  <strong style={{ color: '#0284c7' }}>
-                                    {formatSchedule(sc.scheduled_start, sc.scheduled_end)}
-                                  </strong>
-                                  <span style={{ margin: '0 4px', color: '#94a3b8' }}>·</span>
-                                  <span>
-                                    {sc.device_name} ({sc.work_order_code})
-                                  </span>
-                                </div>
-                                <span
-                                  style={{
-                                    fontSize: '0.65rem',
-                                    padding: '1px 6px',
-                                    borderRadius: '4px',
-                                    fontWeight: 600,
-                                    background:
-                                      sc.status === 'InProgress'
-                                        ? '#fef08a'
-                                        : sc.status === 'Completed'
-                                        ? '#dcfce7'
-                                        : '#e0f2fe',
-                                    color:
-                                      sc.status === 'InProgress'
-                                        ? '#854d0e'
-                                        : sc.status === 'Completed'
-                                        ? '#166534'
-                                        : '#0369a1',
-                                  }}
-                                >
-                                  {sc.status === 'InProgress'
-                                    ? 'Đang đo'
-                                    : sc.status === 'Completed'
-                                    ? 'Hoàn thành'
-                                    : 'Đã gán'}
-                                </span>
+                            {selectedStandard.is_valid
+                              ? `✓ Còn ${selectedStandard.days_remaining} ngày (Hết hạn: ${formatDate(selectedStandard.calibration_expiry)})`
+                              : `✕ ĐÃ HẾT HẠN từ ${formatDate(selectedStandard.calibration_expiry)}`}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Lịch hẹn đo kiểm */}
+                    <div style={{ marginBottom: '16px' }}>
+                      <label style={{ fontWeight: 700, fontSize: '0.86rem', display: 'block', marginBottom: '6px' }}>
+                        3. Lịch hẹn thực hiện đo kiểm <span style={{ color: '#dc2626' }}>*</span>
+                      </label>
+                      <div className="form-grid-two">
+                        <div>
+                          <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '3px' }}>Bắt đầu:</span>
+                          <input
+                            id="scheduled-start"
+                            name="scheduledStart"
+                            onChange={updateAssignmentField}
+                            required
+                            style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '0.85rem' }}
+                            type="datetime-local"
+                            value={assignment.scheduledStart}
+                          />
+                        </div>
+                        <div>
+                          <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '3px' }}>Kết thúc:</span>
+                          <input
+                            id="scheduled-end"
+                            name="scheduledEnd"
+                            onChange={updateAssignmentField}
+                            required
+                            style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '0.85rem' }}
+                            type="datetime-local"
+                            value={assignment.scheduledEnd}
+                          />
+                        </div>
+                      </div>
+
+                      {scheduleDurationText && (
+                        <div
+                          style={{
+                            marginTop: '8px',
+                            fontSize: '0.76rem',
+                            color: '#0369a1',
+                            background: '#f0f9ff',
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            display: 'inline-block',
+                          }}
+                        >
+                          ⏱ Thời lượng đo kiểm dự kiến: <strong>{scheduleDurationText}</strong>
+                        </div>
+                      )}
+
+                      {/* Conflict Alert */}
+                      {scheduleConflict && (
+                        <div className="conflict-alert" role="alert" style={{ marginTop: '10px' }}>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                            <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>⚠️</span>
+                            <div>
+                              <strong style={{ color: '#991b1b', fontSize: '0.82rem' }}>
+                                CẢNH BÁO TRÙNG LỊCH KỸ THUẬT VIÊN!
+                              </strong>
+                              <p style={{ margin: '4px 0 0', fontSize: '0.76rem', color: '#7f1d1d', lineHeight: 1.4 }}>
+                                KTV <strong>{selectedTechnician.full_name}</strong> đã có lịch thực hiện thiết bị{' '}
+                                <strong>"{scheduleConflict.device_name}"</strong> ({scheduleConflict.work_order_code}) vào khoảng:
+                              </p>
+                              <div style={{ marginTop: '4px', fontWeight: 700, color: '#991b1b', fontSize: '0.78rem' }}>
+                                🕒 {formatSchedule(scheduleConflict.scheduled_start, scheduleConflict.scheduled_end)}
                               </div>
-                            ))}
+                            </div>
                           </div>
-                        ) : (
-                          <div style={{ color: '#16a34a', fontStyle: 'italic', fontSize: '0.72rem' }}>
-                            ✓ Kỹ thuật viên chưa có lịch nào trong danh sách — Sẵn sàng nhận việc.
-                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {formError && (
+                      <p className="inline-error" role="alert" style={{ marginTop: '12px' }}>
+                        {formError}
+                      </p>
+                    )}
+
+                    {/* Actions */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '24px', paddingTop: '16px', borderTop: '1px solid #e2e8f0' }}>
+                      <div>
+                        {assignment.assignmentId && (
+                          <button
+                            className="button"
+                            disabled={saving}
+                            onClick={handleDeleteAssignment}
+                            style={{
+                              background: '#fff1f2',
+                              borderColor: '#fecdd3',
+                              color: '#e11d48',
+                              fontSize: '0.8rem',
+                              fontWeight: 600,
+                            }}
+                            type="button"
+                          >
+                            Hủy phân công này
+                          </button>
                         )}
                       </div>
-                    </div>
-                  )}
-                </div>
 
-                {/* 2. Chọn Chuẩn đối chứng (Bắt buộc còn hạn) */}
-                <div style={{ marginBottom: '14px' }}>
-                  <label htmlFor="standard">
-                    2. Chuẩn đối chứng (Chỉ chấp nhận chuẩn còn hạn) <span>*</span>
-                  </label>
-                  <select
-                    id="standard"
-                    name="masterStandardId"
-                    onChange={updateAssignmentField}
-                    required
-                    value={assignment.masterStandardId}
+                      <div style={{ display: 'flex', gap: '10px' }}>
+                        <button
+                          className="button button-secondary"
+                          disabled={saving}
+                          onClick={() => setAssignment(null)}
+                          type="button"
+                        >
+                          Đóng
+                        </button>
+                        <button
+                          className="button button-primary"
+                          disabled={saving || Boolean(scheduleConflict)}
+                          style={{ fontWeight: 700 }}
+                          title={scheduleConflict ? 'Không thể lưu do bị trùng lịch' : 'Lưu phân công'}
+                          type="submit"
+                        >
+                          {saving ? 'Đang lưu...' : 'Lưu phân công'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ── CỘT PHẢI: THỜI KHÓA BIỂU CỦA KỸ THUẬT VIÊN ── */}
+                  <div
+                    style={{
+                      background: '#f8fafc',
+                      border: '1.5px solid #e2e8f0',
+                      borderRadius: '12px',
+                      padding: '16px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
                   >
-                    <option value="">-- Chọn chuẩn đối chứng còn hạn hiệu chuẩn --</option>
-                    {resources.master_standards.map((s) => (
-                      <option
-                        disabled={!s.is_valid}
-                        key={s.id}
-                        style={{ color: s.is_valid ? '#0f172a' : '#94a3b8' }}
-                        value={String(s.id)}
-                      >
-                        {s.name} (SN: {s.serial_number}) · Cấp {s.accuracy_class} —{' '}
-                        {s.is_valid
-                          ? `[Còn hạn đến ${formatDate(s.calibration_expiry)}]`
-                          : `[HẾT HẠN từ ${formatDate(s.calibration_expiry)}]`}
-                      </option>
-                    ))}
-                  </select>
-
-                  {/* Standard Expiry Banner */}
-                  {selectedStandard && (
-                    <div
-                      style={{
-                        marginTop: '8px',
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        background: selectedStandard.is_valid ? '#f0fdf4' : '#fef2f2',
-                        border: `1px solid ${selectedStandard.is_valid ? '#bbf7d0' : '#fecaca'}`,
-                        fontSize: '0.76rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <div>
-                        <strong>{selectedStandard.name}</strong> (SN: {selectedStandard.serial_number})
-                        <div style={{ color: '#475569', marginTop: '2px' }}>
-                          Cấp chính xác: <strong>{selectedStandard.accuracy_class}</strong>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                      <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                        🗓️ Thời khóa biểu của KTV {selectedTechnician ? selectedTechnician.full_name : ''}
+                      </h3>
+                      {selectedTechnician && (
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          <button
+                            onClick={() => {
+                              const d = new Date(modalWeekStart);
+                              d.setDate(d.getDate() - 7);
+                              setModalWeekStart(getMonday(d));
+                            }}
+                            style={{ padding: '3px 8px', borderRadius: '4px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.75rem', cursor: 'pointer' }}
+                            type="button"
+                          >
+                            ← Tuần trước
+                          </button>
+                          <button
+                            onClick={() => setModalWeekStart(getMonday(new Date()))}
+                            style={{ padding: '3px 8px', borderRadius: '4px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.75rem', cursor: 'pointer' }}
+                            type="button"
+                          >
+                            Tuần này
+                          </button>
+                          <button
+                            onClick={() => {
+                              const d = new Date(modalWeekStart);
+                              d.setDate(d.getDate() + 7);
+                              setModalWeekStart(getMonday(d));
+                            }}
+                            style={{ padding: '3px 8px', borderRadius: '4px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.75rem', cursor: 'pointer' }}
+                            type="button"
+                          >
+                            Tuần sau →
+                          </button>
                         </div>
+                      )}
+                    </div>
+
+                    {selectedTechnician ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto', maxHeight: '420px', paddingRight: '4px' }}>
+                        {modalWeekDays.map((day) => {
+                          const schedulesOnDay = (selectedTechnician.schedules || []).filter((sc) =>
+                            isAssignmentOnDay(sc, day.date),
+                          );
+
+                          return (
+                            <div
+                              key={day.index}
+                              style={{
+                                background: day.isToday ? '#f0f9ff' : '#ffffff',
+                                border: `1px solid ${day.isToday ? '#7dd3fc' : '#e2e8f0'}`,
+                                borderRadius: '8px',
+                                padding: '8px 12px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <div>
+                                  <strong style={{ fontSize: '0.82rem', color: day.isToday ? '#0369a1' : '#1e293b' }}>
+                                    {day.dayName} ({day.dateStr})
+                                  </strong>
+                                  {day.isToday && (
+                                    <span style={{ marginLeft: '6px', fontSize: '0.68rem', background: '#0284c7', color: '#fff', padding: '1px 5px', borderRadius: '4px' }}>
+                                      Hôm nay
+                                    </span>
+                                  )}
+                                </div>
+
+                                <button
+                                  onClick={() => handleQuickPickDay(day.date)}
+                                  style={{
+                                    border: 'none',
+                                    background: '#e0f2fe',
+                                    color: '#0369a1',
+                                    fontSize: '0.72rem',
+                                    padding: '2px 8px',
+                                    borderRadius: '4px',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                  }}
+                                  title="Đặt khung giờ phân công vào ngày này (08:30 - 11:30)"
+                                  type="button"
+                                >
+                                  + Chọn ngày này (08:30 - 11:30)
+                                </button>
+                              </div>
+
+                              {schedulesOnDay.length > 0 ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  {schedulesOnDay.map((sc) => (
+                                    <div
+                                      key={sc.assignment_id}
+                                      style={{
+                                        padding: '4px 8px',
+                                        borderRadius: '4px',
+                                        background: sc.status === 'Completed' ? '#f0fdf4' : sc.status === 'InProgress' ? '#fefce8' : '#f8fafc',
+                                        border: '1px solid #e2e8f0',
+                                        fontSize: '0.75rem',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                      }}
+                                    >
+                                      <div>
+                                        <span style={{ fontWeight: 700, color: '#0284c7' }}>
+                                          {formatTimeRange(sc.scheduled_start, sc.scheduled_end)}
+                                        </span>
+                                        <span style={{ margin: '0 5px', color: '#94a3b8' }}>·</span>
+                                        <span>{sc.device_name} ({sc.work_order_code})</span>
+                                      </div>
+                                      <span
+                                        style={{
+                                          fontSize: '0.65rem',
+                                          fontWeight: 600,
+                                          padding: '1px 5px',
+                                          borderRadius: '3px',
+                                          background: sc.status === 'Completed' ? '#dcfce7' : sc.status === 'InProgress' ? '#fef08a' : '#e0f2fe',
+                                          color: sc.status === 'Completed' ? '#166534' : sc.status === 'InProgress' ? '#854d0e' : '#0369a1',
+                                        }}
+                                      >
+                                        {sc.status === 'Completed' ? 'Hoàn thành' : sc.status === 'InProgress' ? 'Đang đo' : 'Đã gán'}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div style={{ fontSize: '0.74rem', color: '#16a34a', fontStyle: 'italic' }}>
+                                  ✓ Trống lịch cả ngày — Sẵn sàng nhận việc
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                      <span
+                    ) : (
+                      <div
                         style={{
-                          fontWeight: 700,
-                          color: selectedStandard.is_valid ? '#166534' : '#991b1b',
-                          background: selectedStandard.is_valid ? '#dcfce7' : '#fee2e2',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
+                          flex: 1,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#64748b',
+                          textAlign: 'center',
+                          padding: '30px 16px',
+                          fontSize: '0.85rem',
                         }}
                       >
-                        {selectedStandard.is_valid
-                          ? `✓ Hạn hiệu chuẩn: ${formatDate(selectedStandard.calibration_expiry)} (còn ${
-                              selectedStandard.days_remaining
-                            } ngày)`
-                          : `✕ ĐÃ HẾT HẠN từ ${formatDate(selectedStandard.calibration_expiry)}`}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Lịch hẹn (Bắt đầu & Kết thúc) */}
-                <div style={{ marginBottom: '14px' }}>
-                  <label>
-                    3. Lịch hẹn thực hiện đo kiểm <span>*</span>
-                  </label>
-                  <div className="form-grid-two">
-                    <div>
-                      <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Bắt đầu:</span>
-                      <input
-                        id="scheduled-start"
-                        name="scheduledStart"
-                        onChange={updateAssignmentField}
-                        required
-                        type="datetime-local"
-                        value={assignment.scheduledStart}
-                      />
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Kết thúc:</span>
-                      <input
-                        id="scheduled-end"
-                        name="scheduledEnd"
-                        onChange={updateAssignmentField}
-                        required
-                        type="datetime-local"
-                        value={assignment.scheduledEnd}
-                      />
-                    </div>
-                  </div>
-
-                  {scheduleDurationText && (
-                    <div
-                      style={{
-                        marginTop: '6px',
-                        fontSize: '0.72rem',
-                        color: '#0369a1',
-                        background: '#f0f9ff',
-                        padding: '4px 10px',
-                        borderRadius: '6px',
-                        display: 'inline-block',
-                      }}
-                    >
-                      ⏱ Thời lượng đo kiểm: <strong>{scheduleDurationText}</strong>
-                    </div>
-                  )}
-
-                  {/* Realtime Schedule Conflict Alert */}
-                  {scheduleConflict && (
-                    <div className="conflict-alert" role="alert">
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-                        <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>⚠️</span>
-                        <div>
-                          <strong style={{ color: '#991b1b', fontSize: '0.82rem' }}>
-                            CẢNH BÁO TRÙNG LỊCH KỸ THUẬT VIÊN!
-                          </strong>
-                          <p style={{ margin: '4px 0 0', fontSize: '0.76rem', color: '#7f1d1d', lineHeight: 1.4 }}>
-                            Kỹ thuật viên <strong>{selectedTechnician.full_name}</strong> đã có lịch thực hiện thiết bị{' '}
-                            <strong>"{scheduleConflict.device_name}"</strong> thuộc lệnh{' '}
-                            <strong>{scheduleConflict.work_order_code}</strong> vào khoảng thời gian:
-                          </p>
-                          <div style={{ marginTop: '4px', fontWeight: 700, color: '#991b1b', fontSize: '0.78rem' }}>
-                            🕒 {formatSchedule(scheduleConflict.scheduled_start, scheduleConflict.scheduled_end)}
-                          </div>
-                          <small style={{ color: '#b91c1c', display: 'block', marginTop: '4px' }}>
-                            Vui lòng chọn Kỹ thuật viên khác hoặc điều chỉnh khung giờ để tránh chồng chéo ca làm việc.
-                          </small>
-                        </div>
+                        <span style={{ fontSize: '2rem', marginBottom: '8px' }}>👈</span>
+                        <p style={{ margin: 0, fontWeight: 600 }}>
+                          Vui lòng chọn Kỹ thuật viên ở cột bên trái
+                        </p>
+                        <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: '#94a3b8' }}>
+                          Thời khóa biểu tuần và các ca làm việc của KTV sẽ được hiển thị trực tiếp tại đây.
+                        </p>
                       </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="assignment-hint">
-                  <span aria-hidden="true">i</span>
-                  <p>
-                    Hệ thống tự động kiểm tra tính hợp lệ của chuẩn đối chứng và lịch trùng của kỹ thuật viên để đảm bảo phân công tối ưu.
-                  </p>
-                </div>
-
-                {formError && (
-                  <p className="inline-error" role="alert" style={{ marginTop: '12px' }}>
-                    {formError}
-                  </p>
-                )}
-
-                {/* Actions */}
-                <div className="modal-actions" style={{ justifyContent: 'space-between', marginTop: '20px' }}>
-                  <div>
-                    {assignment.assignmentId && (
-                      <button
-                        className="button"
-                        disabled={saving}
-                        onClick={handleDeleteAssignment}
-                        style={{
-                          background: '#fff1f2',
-                          borderColor: '#fecdd3',
-                          color: '#e11d48',
-                          fontSize: '0.75rem',
-                        }}
-                        type="button"
-                      >
-                        Hủy phân công này
-                      </button>
                     )}
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button
-                      className="button button-secondary"
-                      disabled={saving}
-                      onClick={() => setAssignment(null)}
-                      type="button"
-                    >
-                      Đóng
-                    </button>
-                    <button
-                      className="button button-primary"
-                      disabled={saving || Boolean(scheduleConflict)}
-                      title={scheduleConflict ? 'Không thể lưu do bị trùng lịch' : 'Lưu phân công'}
-                      type="submit"
-                    >
-                      {saving ? 'Đang lưu...' : 'Lưu phân công'}
-                    </button>
                   </div>
                 </div>
               </form>
@@ -1829,6 +2010,17 @@ function HeadOfTechPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ConfirmModal
+        busy={saving}
+        confirmText={confirmModal.confirmText}
+        confirmVariant={confirmModal.confirmVariant}
+        isOpen={confirmModal.isOpen}
+        message={confirmModal.message}
+        onCancel={closeConfirmModal}
+        onConfirm={confirmModal.onConfirm}
+        title={confirmModal.title}
+      />
     </div>
   );
 }

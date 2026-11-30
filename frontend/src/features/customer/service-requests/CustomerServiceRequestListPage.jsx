@@ -9,6 +9,7 @@ import {
 import ServiceRequestCancelModal from './components/ServiceRequestCancelModal.jsx';
 import ServiceRequestEditModal from './components/ServiceRequestEditModal.jsx';
 import ServiceRequestStatusBadge from './components/ServiceRequestStatusBadge.jsx';
+import ConfirmModal from '../../../components/ui/ConfirmModal.jsx';
 import './service-requests-manage.css';
 
 const formatDate = (dateString) => {
@@ -48,6 +49,8 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
   // Modals state
   const [cancelModalItem, setCancelModalItem] = useState(null);
   const [editModalItem, setEditModalItem] = useState(null);
+  const [confirmSubmitReq, setConfirmSubmitReq] = useState(null);
+  const [submittingTech, setSubmittingTech] = useState(false);
 
   const fetchRequests = useCallback(async () => {
     setLoading(true);
@@ -71,16 +74,22 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
     setTimeout(() => setSuccessToast(''), 4000);
   };
 
-  const handleSubmitToTech = async (req) => {
-    if (!window.confirm(`Gửi phiếu yêu cầu "${req.request_code}" sang Trưởng phòng Kỹ thuật thẩm định?`)) {
-      return;
-    }
+  const handleSubmitToTech = (req) => {
+    setConfirmSubmitReq(req);
+  };
+
+  const handleConfirmSubmitToTech = async () => {
+    if (!confirmSubmitReq) return;
+    setSubmittingTech(true);
     try {
-      await submitForTechnicalAppraisalApi(req.id);
-      showToast(`Đã gửi phiếu "${req.request_code}" sang Trưởng phòng Kỹ thuật thẩm định.`);
+      await submitForTechnicalAppraisalApi(confirmSubmitReq.id);
+      showToast(`Đã gửi phiếu "${confirmSubmitReq.request_code}" sang Trưởng phòng Kỹ thuật thẩm định.`);
+      setConfirmSubmitReq(null);
       await fetchRequests();
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Không thể gửi thẩm định.'));
+    } finally {
+      setSubmittingTech(false);
     }
   };
 
@@ -508,6 +517,18 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
         onClose={() => setEditModalItem(null)}
         onSuccess={handleEditSuccess}
         serviceRequest={editModalItem}
+      />
+
+      {/* Confirm Modal: Submit to Head of Tech */}
+      <ConfirmModal
+        busy={submittingTech}
+        confirmText="Gửi thẩm định"
+        isOpen={Boolean(confirmSubmitReq)}
+        message={`Gửi phiếu yêu cầu "${confirmSubmitReq?.request_code}" sang Trưởng phòng Kỹ thuật thẩm định?`}
+        onCancel={() => setConfirmSubmitReq(null)}
+        onConfirm={handleConfirmSubmitToTech}
+        title="Xác nhận gửi thẩm định"
+        variant="primary"
       />
     </div>
   );
