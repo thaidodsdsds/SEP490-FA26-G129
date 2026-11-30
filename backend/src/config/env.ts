@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
+import path from 'path';
 
 dotenv.config();
+dotenv.config({ path: path.resolve(process.cwd(), 'backend', '.env') });
 
 const toBoolean = (value: string | undefined, fallback = false): boolean => {
   if (value === undefined || value === null || value === '') {
@@ -9,6 +11,9 @@ const toBoolean = (value: string | undefined, fallback = false): boolean => {
 
   return ['true', '1', 'yes', 'on'].includes(String(value).toLowerCase());
 };
+
+const rawFrom = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@isocal.com';
+const sanitizedFrom = rawFrom.trim().replace(/^["']|["']$/g, '');
 
 const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -31,8 +36,8 @@ const env = {
     port: Number(process.env.SMTP_PORT || 587),
     secure: toBoolean(process.env.SMTP_SECURE, false),
     user: process.env.SMTP_USER || '',
-    pass: process.env.SMTP_PASS || '',
-    from: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@isocal.com',
+    pass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''),
+    from: sanitizedFrom,
   },
   wsPath: process.env.WS_PATH || '/ws',
 } as const;

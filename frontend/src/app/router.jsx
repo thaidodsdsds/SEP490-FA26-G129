@@ -21,12 +21,14 @@ import SalesCustomerDetailPage from '../features/sales/customers/SalesCustomerDe
 import HeadSalesCustomerAssignmentPage from '../features/sales/customers/HeadSalesCustomerAssignmentPage.jsx';
 import ServiceRequestCreatePage from '../features/sales/service-requests/ServiceRequestCreatePage.jsx';
 import QuotationCreatePage from '../features/sales/quotations/QuotationCreatePage.jsx';
+import QuotationListPage from '../features/sales/quotations/QuotationListPage.jsx';
 import QuotationDetailPage from '../features/sales/quotations/QuotationDetailPage.jsx';
 import HeadSalesQuotationApprovalPage from '../features/sales/quotations/HeadSalesQuotationApprovalPage.jsx';
 import ContractListPage from '../features/contracts/ContractListPage.jsx';
 import ContractFormPage from '../features/contracts/ContractFormPage.jsx';
 import ContractDetailPage from '../features/contracts/ContractDetailPage.jsx';
 import SalesWorkOrderListPage from '../features/sales/work-orders/SalesWorkOrderListPage.jsx';
+import CrmPeriodicSchedulesPage from '../features/sales/crm/CrmPeriodicSchedulesPage.jsx';
 import WarehouseDashboardPage from '../features/dashboards/warehouse/WarehouseDashboardPage.jsx';
 import SalesLayout from '../layouts/SalesLayout.jsx';
 import WarehouseLayout from '../layouts/WarehouseLayout.jsx';
@@ -34,6 +36,7 @@ import HeadOfTechPage from '../features/operations/HeadOfTechPage.jsx';
 
 import ReviewerWorkspaceProvider from '../features/reviewer/ReviewerWorkspaceProvider.jsx';
 import ReviewerDashboardPage from '../features/reviewer/pages/dashboard/ReviewerDashboardPage.jsx';
+import TechnicalAppraisalPage from '../features/reviewer/features/appraisals/TechnicalAppraisalPage.jsx';
 import WorkOrdersPage from '../features/reviewer/features/work-orders/WorkOrdersPage.jsx';
 import AssignmentsPage from '../features/reviewer/features/assignments/AssignmentsPage.jsx';
 import ServiceTypesPage from '../features/reviewer/features/service-types/ServiceTypesPage.jsx';
@@ -66,6 +69,9 @@ import { RegisterPage } from '../features/auth/RegisterPage.jsx';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.jsx';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.jsx';
 import SealVerificationPage from '../features/public/SealVerificationPage.jsx';
+import PublicQuotationPage from '../features/public/PublicQuotationPage.jsx';
+import PublicContractSignPage from '../features/public/PublicContractSignPage.jsx';
+import PublicCertificatePage from '../features/public/PublicCertificatePage.jsx';
 import ProfilePage from '../features/profile/ProfilePage.jsx';
 import DeviceListPage from '../features/devices/DeviceListPage.jsx';
 import DeviceDetailPage from '../features/devices/DeviceDetailPage.jsx';
@@ -84,6 +90,13 @@ const publicRoutes = [
   // Public Seal Verification — khớp URL QR được sinh trên tem/sticker
   { path: '/verify', element: <SealVerificationPage /> },
   { path: '/verify/:sealCode', element: <SealVerificationPage /> },
+  // Khách hàng thao tác trực tiếp qua Email Link (Không cần đăng nhập)
+  { path: '/public/quotations/:token', element: <PublicQuotationPage /> },
+  { path: '/quotations/:token', element: <PublicQuotationPage /> },
+  { path: '/public/contracts/:token', element: <PublicContractSignPage /> },
+  { path: '/contracts/:token', element: <PublicContractSignPage /> },
+  { path: '/public/certificates/:token', element: <PublicCertificatePage /> },
+  { path: '/certificates/:token', element: <PublicCertificatePage /> },
   {
     path: '/',
     element: <PublicLayout />,
@@ -229,7 +242,7 @@ const salesRoutes = [
       { path: 'service-requests', element: <CustomerServiceRequestListPage role="sales" /> },
       { path: 'service-requests/new', element: <ServiceRequestCreatePage /> },
       { path: 'service-requests/:id', element: <CustomerServiceRequestDetailPage role="sales" /> },
-      { path: 'quotations', element: <QuotationCreatePage /> },
+      { path: 'quotations', element: <QuotationListPage /> },
       { path: 'quotations/new', element: <QuotationCreatePage /> },
       { path: 'quotations/:id', element: <QuotationDetailPage role="sales" /> },
       { path: 'contracts', element: <ContractListPage basePath="/internal/sales/contracts" canCreate /> },
@@ -237,6 +250,7 @@ const salesRoutes = [
       { path: 'contracts/:id', element: <ContractDetailPage basePath="/internal/sales/contracts" /> },
       { path: 'contracts/:id/edit', element: <ContractFormPage basePath="/internal/sales/contracts" /> },
       { path: 'work-orders', element: <SalesWorkOrderListPage /> },
+      { path: 'crm-schedules', element: <CrmPeriodicSchedulesPage /> },
       { path: 'profile', element: <ProfilePage /> },
     ],
   },
@@ -303,8 +317,10 @@ const internalRoutes = [
         ),
         children: [
           { index: true, element: <ReviewerDashboardPage /> },
+          { path: 'technical-appraisals', element: <TechnicalAppraisalPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'assignments', element: <AssignmentsPage /> },
+          { path: 'crm-schedules', element: <CrmPeriodicSchedulesPage /> },
           { path: 'service-types', element: <ServiceTypesPage /> },
           { path: 'procedures', element: <ProceduresPage /> },
           { path: 'procedures/new', element: <ProcedureHeaderPage /> },

@@ -57,3 +57,15 @@
   border: 1px solid #dadce0;
 }
 
+.sr-status-pill--pending-tech {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.sr-status-pill--approved-tech {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+

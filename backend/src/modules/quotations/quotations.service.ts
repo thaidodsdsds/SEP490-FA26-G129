@@ -8,6 +8,9 @@ import {
   ServiceRequest,
   ServiceRequestItem,
 } from '../../database/entities.js';
+import { createPublicToken } from '../public/public-token.service.js';
+import { sendQuotationNotificationEmail } from '../../common/emailService.js';
+import env from '../../config/env.js';
 
 export const ALLOWED_CREATE_QUOTATION_STATUSES = [
   'Draft',
@@ -113,6 +116,7 @@ export interface QuotationDetailResult {
   total_amount: number;
   estimated_completion_date: string | null;
   status: string;
+  public_view_url?: string;
   created_by?: number | null;
   created_by_name?: string | null;
   head_sales_reviewed_by?: number | null;
@@ -160,6 +164,25 @@ export const formatQuotationCode = (
 const roundCurrency = (value: number): number => Math.round(value * 100) / 100;
 
 const toFixedNumericString = (value: number): string => roundCurrency(value).toFixed(2);
+
+export const triggerQuotationEmailSafely = async (quotationId: number): Promise<void> => {
+  try {
+    const quotation = await getQuotationDetail(quotationId);
+    const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
+    const token = createPublicToken('quotation', quotation.id, quotation.customer?.id);
+    const viewUrl = `${env.frontendUrl}/public/quotations/${token}`;
+
+    await sendQuotationNotificationEmail({
+      to: targetEmail,
+      fullName: quotation.customer?.company_name,
+      quotationCode: quotation.quotation_code,
+      totalAmount: quotation.total_amount,
+      viewUrl,
+    });
+  } catch (err) {
+    console.error(`[triggerQuotationEmailSafely] Error sending quotation email for #${quotationId}:`, err);
+  }
+};
 
 /**
  * Tạo hoặc cập nhật báo giá nháp ('Draft' / 'Sent'):
@@ -236,12 +259,35 @@ export const createQuotation = async (
     );
   }
 
-  if (NON_QUOTABLE_REQUEST_STATUSES.has(serviceRequest.status)) {
-    throw new AppError(
-      `Không thể lập báo giá cho phiếu yêu cầu đang ở trạng thái "${serviceRequest.status}".`,
-      400,
-      ERROR_CODES.VALIDATION_ERROR,
-    );
+  if (serviceRequest.status !== 'TechnicallyApproved' && serviceRequest.status !== 'Quoted') {
+    if (serviceRequest.status === 'PendingTechnicalReview') {
+      throw new AppError(
+        'Phiếu yêu cầu này đang chờ Trưởng phòng Kỹ thuật thẩm định năng lực và gán chuẩn đo. Chưa thể lập báo giá.',
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
+    if (serviceRequest.status === 'TechnicalRejected') {
+      throw new AppError(
+        'Phiếu yêu cầu này đã bị Trưởng phòng Kỹ thuật từ chối do không khả thi về mặt kỹ thuật/chuẩn đo.',
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
+    if (serviceRequest.status === 'New') {
+      throw new AppError(
+        'Phiếu yêu cầu cần được gửi và được Trưởng phòng Kỹ thuật thẩm định trước khi lập báo giá.',
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
+    if (NON_QUOTABLE_REQUEST_STATUSES.has(serviceRequest.status)) {
+      throw new AppError(
+        `Không thể lập báo giá cho phiếu yêu cầu đang ở trạng thái "${serviceRequest.status}".`,
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    }
   }
 
   // 2. Kiểm tra các báo giá hiện có của ServiceRequest này
@@ -557,13 +603,20 @@ export const createQuotation = async (
     };
   };
 
+  let res: QuotationResult;
   if (typeof dataSource.transaction === 'function') {
-    return dataSource.transaction(async (manager) =>
+    res = await dataSource.transaction(async (manager) =>
       persistQuotation(manager.getRepository.bind(manager)),
     );
+  } else {
+    res = await persistQuotation(dataSource.getRepository.bind(dataSource));
   }
 
-  return persistQuotation(dataSource.getRepository.bind(dataSource));
+  if (res.status === 'Sent') {
+    void triggerQuotationEmailSafely(res.id);
+  }
+
+  return res;
 };
 
 /**
@@ -740,13 +793,20 @@ export const sendDraftQuotation = async (
     };
   };
 
+  let res: QuotationResult;
   if (typeof dataSource.transaction === 'function') {
-    return dataSource.transaction(async (manager) =>
+    res = await dataSource.transaction(async (manager) =>
       persistSend(manager.getRepository.bind(manager)),
     );
+  } else {
+    res = await persistSend(dataSource.getRepository.bind(dataSource));
   }
 
-  return persistSend(dataSource.getRepository.bind(dataSource));
+  if (res.status === 'Sent') {
+    void triggerQuotationEmailSafely(res.id);
+  }
+
+  return res;
 };
 
 /**
@@ -880,6 +940,10 @@ export const reviewQuotationByHeadSales = async (
     }
   });
 
+  if (input.decision === 'approve') {
+    void triggerQuotationEmailSafely(quotationId);
+  }
+
   return getQuotationDetail(quotationId);
 };
 
@@ -970,6 +1034,7 @@ export const getQuotationDetail = async (
     total_amount: Number(quotation.total_amount),
     estimated_completion_date: quotation.estimated_completion_date ?? null,
     status: quotation.status,
+    public_view_url: `${env.frontendUrl}/public/quotations/${createPublicToken('quotation', quotation.id, customer?.id ?? sr?.customer_id)}`,
     created_by: quotation.created_by ?? null,
     created_by_name: quotation.created_by_account?.full_name ?? null,
     head_sales_reviewed_by: quotation.head_sales_reviewed_by ?? null,

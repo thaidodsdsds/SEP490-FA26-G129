@@ -602,16 +602,11 @@ export const generateCertificatePdfBuffer = async (
       };
 
       drawSignatureBox(
-        left,
+        left + CONTENT_WIDTH - boxWidth,
         'NGƯỜI THỰC HIỆN',
-        data.calibration.technician_name,
-      );
-      drawSignatureBox(
-        left + boxWidth + gap,
-        'NGƯỜI PHÁT HÀNH CHỨNG NHẬN',
-        data.signature?.signer_name ?? data.calibration.reviewer_name,
+        data.signature?.signer_name ?? data.calibration.technician_name,
         {
-          signedAt: data.signature?.signed_at ?? null,
+          signedAt: data.signature?.signed_at ?? data.calibration.submitted_at ?? null,
           transactionId: data.signature?.provider_transaction_id ?? null,
           documentHash: data.signature?.document_hash ?? null,
           highlight: Boolean(data.signature),

@@ -11,6 +11,9 @@ import {
   WorkOrder,
 } from '../../database/entities.js';
 import { formatQuotationCode } from '../quotations/quotations.service.js';
+import { createPublicToken } from '../public/public-token.service.js';
+import { sendContractForSigningEmail } from '../../common/emailService.js';
+import env from '../../config/env.js';
 import {
   COMPANY_SIGNATURE_PURPOSE,
   CUSTOMER_SIGNATURE_PURPOSE,
@@ -19,6 +22,7 @@ import {
   listContractSignatures,
   type ContractSignatureInfo,
 } from './contract-signature.service.js';
+import { generatePeriodicSchedulesForContract } from '../crm/crm-reminders.service.js';
 
 export const CONTRACT_STATUSES = [
   'Draft',
@@ -37,7 +41,7 @@ export const EDITABLE_STATUSES = ['Draft', 'PendingApproval'] as const;
  * contract_id, quotation_id, status). Việc phân công KTV được thực hiện sau
  * ở màn hình Head of Tech.
  */
-const ensureWorkOrderForContract = async (
+export const ensureWorkOrderForContract = async (
   manager: EntityManager,
   contract: Contract,
 ): Promise<void> => {
@@ -168,6 +172,7 @@ export interface ContractDetail extends ContractSummary {
   rejected_at: Date | null;
   draft_file_url: string | null;
   signed_file_url: string | null;
+  public_sign_url?: string;
   items: ContractItemResult[];
   signatures: ContractSignatureInfo[];
   can_edit: boolean;
@@ -342,7 +347,7 @@ const mapItem = (item: ContractItem): ContractItemResult => ({
   quotation_line_item_id: item.quotation_line_item_id ?? null,
 });
 
-const mapContract = (
+export const mapContract = (
   contract: Contract,
   actor?: ContractActor,
   signatures: ContractSignatureInfo[] = [],
@@ -409,6 +414,7 @@ const mapContract = (
     rejected_at: contract.rejected_at ?? null,
     draft_file_url: contract.draft_file_url ?? null,
     signed_file_url: contract.signed_file_url ?? null,
+    public_sign_url: `${env.frontendUrl}/public/contracts/${createPublicToken('contract', contract.id, contract.customer_id)}`,
     created_at: contract.created_at,
     items: [...(contract.items ?? [])]
       .sort((left, right) => left.line_no - right.line_no)
@@ -419,8 +425,8 @@ const mapContract = (
       (isAdmin ? ['Draft', 'PendingApproval'].includes(status) : isSales && isOwner && status === 'Draft'),
     can_submit:
       status === 'Draft' && ((isSales && isOwner) || isAdmin),
-    can_approve: status === 'PendingApproval' && (isAdmin || actor?.role === 'CEO'),
-    can_reject: status === 'PendingApproval' && (isAdmin || actor?.role === 'CEO'),
+    can_approve: status === 'PendingApproval' && actor?.role === 'CEO',
+    can_reject: status === 'PendingApproval' && actor?.role === 'CEO',
     can_sign_customer:
       status === 'Approved' &&
       actor?.role === 'Customer' &&
@@ -436,7 +442,7 @@ const mapContract = (
   };
 };
 
-const findContractOrFail = async (
+export const findContractOrFail = async (
   id: number,
   customerIdFilter?: number,
 ): Promise<Contract> => {
@@ -1100,8 +1106,8 @@ export const approveContract = async (
   id: number,
   actor: ContractActor,
 ): Promise<ContractDetail> => {
-  if (!['Admin', 'CEO'].includes(actor.role)) {
-    throw new AppError('Bạn không có quyền thực hiện thao tác này.', 403, ERROR_CODES.FORBIDDEN);
+  if (actor.role !== 'CEO') {
+    throw new AppError('Chỉ có Giám đốc điều hành (CEO - Lê Đắc Luật) mới có tư cách pháp nhân duyệt và ký số hợp đồng.', 403, ERROR_CODES.FORBIDDEN);
   }
 
   const contract = await findContractOrFail(id);
@@ -1117,7 +1123,11 @@ export const approveContract = async (
   const now = new Date();
 
   await dataSource.transaction(async (manager) => {
-    await createSignatureRecord(manager, contract, COMPANY_SIGNATURE_PURPOSE, actor.id);
+    await createSignatureRecord(manager, contract, COMPANY_SIGNATURE_PURPOSE, actor.id, 'Lê Đắc Luật', {
+      signer_position: 'Tổng Giám đốc (CEO)',
+      company_name: contract.party_b_name || 'CÔNG TY CỔ PHẦN HIỆU CHUẨN ISOCAL',
+      tax_code: contract.party_b_tax_code || '2301146239',
+    });
 
     contract.status = 'Approved';
     contract.approved_by = actor.id;
@@ -1127,11 +1137,36 @@ export const approveContract = async (
     await manager.getRepository(Contract).save(contract);
   });
 
+  void triggerContractEmailSafely(id);
+  void generatePeriodicSchedulesForContract(id).catch((err) => {
+    console.error(`[generatePeriodicSchedulesForContract] Error for contract #${id}:`, err);
+  });
+
   return getContractDetail(id, actor);
 };
 
+export const triggerContractEmailSafely = async (contractId: number): Promise<void> => {
+  try {
+    const contract = await findContractOrFail(contractId);
+    const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
+    const token = createPublicToken('contract', contract.id, contract.customer_id);
+    const signUrl = `${env.frontendUrl}/public/contracts/${token}`;
+
+    await sendContractForSigningEmail({
+      to: targetEmail,
+      fullName: contract.party_a_name,
+      contractCode: contract.contract_code,
+      contractTitle: contract.title,
+      totalAmount: contract.total_amount,
+      signUrl,
+    });
+  } catch (err) {
+    console.error(`[triggerContractEmailSafely] Error sending contract sign email for #${contractId}:`, err);
+  }
+};
+
 /**
- * SRS v1.5 màn 14: Admin/CEO từ chối hợp đồng đang chờ duyệt, bắt buộc có lý do.
+ * SRS v1.5 màn 14: CEO từ chối hợp đồng đang chờ duyệt, bắt buộc có lý do.
  * Khác với cancelContract (Sales huỷ hợp đồng của mình).
  */
 export const rejectContract = async (
@@ -1139,8 +1174,8 @@ export const rejectContract = async (
   actor: ContractActor,
   reason: unknown,
 ): Promise<ContractDetail> => {
-  if (!['Admin', 'CEO'].includes(actor.role)) {
-    throw new AppError('Bạn không có quyền từ chối hợp đồng.', 403, ERROR_CODES.FORBIDDEN);
+  if (actor.role !== 'CEO') {
+    throw new AppError('Chỉ có Giám đốc điều hành (CEO - Lê Đắc Luật) mới có quyền từ chối hợp đồng.', 403, ERROR_CODES.FORBIDDEN);
   }
 
   const text = typeof reason === 'string' ? reason.trim() : '';
@@ -1154,7 +1189,7 @@ export const rejectContract = async (
   return transition(
     id,
     actor,
-    ['Admin', 'CEO'],
+    ['CEO'],
     ['PendingApproval'],
     'Rejected',
     false,

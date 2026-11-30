@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import PageHeader from '../../../components/ui/PageHeader.jsx';
-import { extractApiErrorMessage, getServiceRequestsApi } from '../../../services/service-request-service.js';
+import {
+  extractApiErrorMessage,
+  getServiceRequestsApi,
+  submitForTechnicalAppraisalApi,
+} from '../../../services/service-request-service.js';
 import ServiceRequestCancelModal from './components/ServiceRequestCancelModal.jsx';
 import ServiceRequestEditModal from './components/ServiceRequestEditModal.jsx';
 import ServiceRequestStatusBadge from './components/ServiceRequestStatusBadge.jsx';
+import ConfirmModal from '../../../components/ui/ConfirmModal.jsx';
 import './service-requests-manage.css';
 
 const formatDate = (dateString) => {
@@ -44,6 +49,8 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
   // Modals state
   const [cancelModalItem, setCancelModalItem] = useState(null);
   const [editModalItem, setEditModalItem] = useState(null);
+  const [confirmSubmitReq, setConfirmSubmitReq] = useState(null);
+  const [submittingTech, setSubmittingTech] = useState(false);
 
   const fetchRequests = useCallback(async () => {
     setLoading(true);
@@ -65,6 +72,25 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
   const showToast = (message) => {
     setSuccessToast(message);
     setTimeout(() => setSuccessToast(''), 4000);
+  };
+
+  const handleSubmitToTech = (req) => {
+    setConfirmSubmitReq(req);
+  };
+
+  const handleConfirmSubmitToTech = async () => {
+    if (!confirmSubmitReq) return;
+    setSubmittingTech(true);
+    try {
+      await submitForTechnicalAppraisalApi(confirmSubmitReq.id);
+      showToast(`Đã gửi phiếu "${confirmSubmitReq.request_code}" sang Trưởng phòng Kỹ thuật thẩm định.`);
+      setConfirmSubmitReq(null);
+      await fetchRequests();
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'Không thể gửi thẩm định.'));
+    } finally {
+      setSubmittingTech(false);
+    }
   };
 
   // KPI calculations
@@ -254,6 +280,9 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
           >
             <option value="ALL">Tất cả trạng thái</option>
             <option value="New">Mới tiếp nhận (New)</option>
+            <option value="PendingTechnicalReview">Chờ KT thẩm định (PendingTechnicalReview)</option>
+            <option value="TechnicallyApproved">Đã thẩm định KT (TechnicallyApproved)</option>
+            <option value="TechnicalRejected">KT từ chối (TechnicalRejected)</option>
             <option value="Quoted">Đã báo giá (Quoted)</option>
             <option value="IN_PROGRESS">Đang xử lý (Confirmed / InProgress)</option>
             <option value="Completed">Hoàn thành (Completed)</option>
@@ -404,14 +433,42 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
                             Chi tiết
                           </Link>
 
-                          {isSales && req.status === 'New' && (
+                          {isSales && req.status === 'TechnicallyApproved' && (
                             <Link
                               className="sr-btn-action sr-btn-action--quote"
-                              title="Tạo báo giá cho đơn này"
+                              title="Tạo báo giá cho đơn này (Đã thẩm định kỹ thuật)"
                               to={`/internal/sales/quotations?requestId=${req.id}`}
                             >
                               ₫ Báo giá
                             </Link>
+                          )}
+
+                          {isSales && (req.status === 'New' || req.status === 'TechnicalRejected') && (
+                            <button
+                              className="sr-btn-action"
+                              onClick={() => handleSubmitToTech(req)}
+                              style={{ background: '#f0fdf4', color: '#16a34a', borderColor: '#bbf7d0' }}
+                              title="Gửi sang Trưởng phòng Kỹ thuật thẩm định thiết bị & chuẩn đo"
+                              type="button"
+                            >
+                              🔬 Gửi duyệt KT
+                            </button>
+                          )}
+
+                          {isSales && req.status === 'PendingTechnicalReview' && (
+                            <span
+                              style={{
+                                fontSize: '0.72rem',
+                                color: '#b45309',
+                                background: '#fef3c7',
+                                padding: '4px 7px',
+                                borderRadius: '4px',
+                                fontWeight: 700,
+                              }}
+                              title="Đơn đang chờ Trưởng phòng Kỹ thuật duyệt tính khả thi và chuẩn đo"
+                            >
+                              ⏳ Chờ KT duyệt
+                            </span>
                           )}
 
                           {canEdit && (
@@ -460,6 +517,18 @@ function CustomerServiceRequestListPage({ role = 'customer' }) {
         onClose={() => setEditModalItem(null)}
         onSuccess={handleEditSuccess}
         serviceRequest={editModalItem}
+      />
+
+      {/* Confirm Modal: Submit to Head of Tech */}
+      <ConfirmModal
+        busy={submittingTech}
+        confirmText="Gửi thẩm định"
+        isOpen={Boolean(confirmSubmitReq)}
+        message={`Gửi phiếu yêu cầu "${confirmSubmitReq?.request_code}" sang Trưởng phòng Kỹ thuật thẩm định?`}
+        onCancel={() => setConfirmSubmitReq(null)}
+        onConfirm={handleConfirmSubmitToTech}
+        title="Xác nhận gửi thẩm định"
+        variant="primary"
       />
     </div>
   );

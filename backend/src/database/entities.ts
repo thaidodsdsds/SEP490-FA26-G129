@@ -11,6 +11,7 @@ import {
   PrimaryColumn,
   PrimaryGeneratedColumn,
   Unique,
+  UpdateDateColumn,
 } from 'typeorm';
 
 // ==================== ROLE ====================
@@ -385,7 +386,7 @@ export class CalibrationProcedure {
 )
 @Check(
   'service_requests_status_check',
-  `"status" IN ('New', 'Quoted', 'Confirmed', 'InProgress', 'Completed', 'Cancelled')`,
+  `"status" IN ('New', 'PendingTechnicalReview', 'TechnicallyApproved', 'TechnicalRejected', 'Quoted', 'Confirmed', 'InProgress', 'Completed', 'Cancelled')`,
 )
 export class ServiceRequest {
   @Column({ type: 'varchar', length: 50, nullable: true })
@@ -427,8 +428,24 @@ export class ServiceRequest {
   @Column({ type: 'text', nullable: true })
   accessories_note!: string | null;
 
-  @Column({ type: 'varchar', length: 20, default: 'New' })
+  @Column({ type: 'varchar', length: 50, default: 'New' })
   status!: string;
+
+  @ManyToOne(
+    () => Account,
+    { nullable: true, onDelete: 'SET NULL' },
+  )
+  @JoinColumn({ name: 'technical_reviewed_by', foreignKeyConstraintName: 'FK_service_requests_tech_reviewer' })
+  technical_reviewer!: Account | null;
+
+  @Column({ type: 'integer', nullable: true })
+  technical_reviewed_by!: number | null;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  technical_reviewed_at!: Date | null;
+
+  @Column({ type: 'text', nullable: true })
+  technical_review_note!: string | null;
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
@@ -460,7 +477,7 @@ export class ServiceRequest {
 @Index('IDX_service_request_items_service_type_id', ['service_type_id'])
 @Check(
 'service_request_items_status_check',
-`"status" IN ('Pending', 'Inspected', 'Done', 'Rejected')`,
+`"status" IN ('Pending', 'TechnicallyApproved', 'TechnicalRejected', 'Inspected', 'Done', 'Rejected')`,
 )
 export class ServiceRequestItem {
   @PrimaryGeneratedColumn()
@@ -502,7 +519,30 @@ export class ServiceRequestItem {
   @Column({ type: 'integer' })
   service_type_id!: number;
 
-  @Column({ type: 'varchar', length: 20, default: 'Pending' })
+  @ManyToOne(
+    () => CalibrationProcedure,
+    { nullable: true, onDelete: 'SET NULL' },
+  )
+  @JoinColumn({ name: 'procedure_id', foreignKeyConstraintName: 'FK_service_request_items_procedure' })
+  procedure!: CalibrationProcedure | null;
+
+  @Column({ type: 'integer', nullable: true })
+  procedure_id!: number | null;
+
+  @ManyToOne(
+    () => MasterStandard,
+    { nullable: true, onDelete: 'SET NULL' },
+  )
+  @JoinColumn({ name: 'master_standard_id', foreignKeyConstraintName: 'FK_service_request_items_master_standard' })
+  master_standard!: MasterStandard | null;
+
+  @Column({ type: 'integer', nullable: true })
+  master_standard_id!: number | null;
+
+  @Column({ type: 'text', nullable: true })
+  technical_note!: string | null;
+
+  @Column({ type: 'varchar', length: 50, default: 'Pending' })
   status!: string;
 
   @OneToMany(
@@ -1966,6 +2006,69 @@ export class WarehouseTransaction {
   transaction_at!: Date;
 }
 
+// ==================== PERIODIC CALIBRATION SCHEDULE (CRM) ====================
+
+@Entity({ name: 'periodic_calibration_schedules' })
+@Index('IDX_periodic_schedules_due_date', ['scheduled_date'])
+@Index('IDX_periodic_schedules_customer', ['customer_id'])
+@Index('IDX_periodic_schedules_contract', ['contract_id'])
+export class PeriodicCalibrationSchedule {
+  @PrimaryGeneratedColumn()
+  id!: number;
+
+  @ManyToOne(() => Contract, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'contract_id' })
+  contract!: Contract | null;
+
+  @Column({ type: 'integer', nullable: true })
+  contract_id!: number | null;
+
+  @ManyToOne(() => Customer, { nullable: false, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'customer_id' })
+  customer!: Customer;
+
+  @Column({ type: 'integer' })
+  customer_id!: number;
+
+  @ManyToOne(() => Device, { nullable: false, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'device_id' })
+  device!: Device;
+
+  @Column({ type: 'integer' })
+  device_id!: number;
+
+  @Column({ type: 'integer', default: 1 })
+  cycle_year!: number;
+
+  @Column({ type: 'date' })
+  scheduled_date!: string;
+
+  @ManyToOne(() => WorkOrder, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'work_order_id' })
+  work_order!: WorkOrder | null;
+
+  @Column({ type: 'integer', nullable: true })
+  work_order_id!: number | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  reminder_30d_sent_at!: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  reminder_7d_sent_at!: Date | null;
+
+  @Column({ type: 'varchar', length: 50, default: 'Scheduled' })
+  status!: string;
+
+  @Column({ type: 'text', nullable: true })
+  notes!: string | null;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  created_at!: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updated_at!: Date;
+}
+
 // ==================== ENTITY REGISTRY ====================
 
 export const entities = [
@@ -2001,4 +2104,5 @@ export const entities = [
   SealRevocation,
   SealVerificationLog,
   WarehouseTransaction,
+  PeriodicCalibrationSchedule,
 ];

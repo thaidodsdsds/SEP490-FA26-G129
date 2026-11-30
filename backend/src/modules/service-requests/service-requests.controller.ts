@@ -10,9 +10,13 @@ import {
   createServiceRequest,
   getServiceRequestDetail,
   listServiceRequests,
+  listTechnicalAppraisals,
   REQUEST_CODE_REGEX,
   resolveAccountCustomerId,
+  reviewTechnicalAppraisal,
   type ServiceRequestLocationType,
+  submitForTechnicalAppraisal,
+  type TechnicalAppraisalItemInput,
   updateServiceRequest,
   type UpdateServiceRequestInput,
 } from './service-requests.service.js';
@@ -57,15 +61,7 @@ const parseRequestItems = (rawItems: unknown): CreateServiceRequestItemInput[] =
       );
     }
 
-    if (Array.isArray(record.service_type_ids)) {
-      if (record.service_type_ids.length === 0) {
-        throw new AppError(
-          `Device ${deviceId} must have at least one selected service_type_id.`,
-          400,
-          ERROR_CODES.BAD_REQUEST,
-        );
-      }
-
+    if (Array.isArray(record.service_type_ids) && record.service_type_ids.length > 0) {
       for (const rawServiceId of record.service_type_ids) {
         const serviceTypeId = Number(rawServiceId);
         if (!isPositiveInteger(serviceTypeId)) {
@@ -80,11 +76,15 @@ const parseRequestItems = (rawItems: unknown): CreateServiceRequestItemInput[] =
           service_type_id: serviceTypeId,
         });
       }
-    } else {
+    } else if (
+      record.service_type_id !== undefined &&
+      record.service_type_id !== null &&
+      record.service_type_id !== ''
+    ) {
       const serviceTypeId = Number(record.service_type_id);
       if (!isPositiveInteger(serviceTypeId)) {
         throw new AppError(
-          'Each item must have a valid positive integer service_type_id.',
+          'Each service_type_id must be a positive integer.',
           400,
           ERROR_CODES.BAD_REQUEST,
         );
@@ -93,21 +93,30 @@ const parseRequestItems = (rawItems: unknown): CreateServiceRequestItemInput[] =
         device_id: deviceId,
         service_type_id: serviceTypeId,
       });
+    } else {
+      // Sale only selected the device without choosing service type
+      normalizedItems.push({
+        device_id: deviceId,
+      });
     }
   }
 
-  // Kiểm tra trùng lặp cặp (device_id, service_type_id)
-  const seenPairs = new Set<string>();
+  // Kiểm tra trùng lặp: nếu có service_type_id thì check theo cặp (device_id, service_type_id), nếu không thì theo device_id
+  const seenKeys = new Set<string>();
   for (const item of normalizedItems) {
-    const pairKey = `${item.device_id}:${item.service_type_id}`;
-    if (seenPairs.has(pairKey)) {
+    const key = item.service_type_id !== undefined
+      ? `${item.device_id}:${item.service_type_id}`
+      : `${item.device_id}`;
+    if (seenKeys.has(key)) {
       throw new AppError(
-        'Duplicate device and service type combination in request items.',
+        item.service_type_id !== undefined
+          ? 'Duplicate device and service type combination in request items.'
+          : 'Duplicate device in request items.',
         400,
         ERROR_CODES.BAD_REQUEST,
       );
     }
-    seenPairs.add(pairKey);
+    seenKeys.add(key);
   }
 
   return normalizedItems;
@@ -493,3 +502,86 @@ export const updateServiceRequestHandler: RequestHandler = async (req, res, next
     return next(error);
   }
 };
+
+/**
+ * Controller gửi phiếu yêu cầu sang Trưởng phòng Kỹ thuật thẩm định (POST /api/v1/service-requests/:id/submit-technical-review)
+ */
+export const submitForTechnicalAppraisalHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      return next(new AppError('Mã phiếu yêu cầu không hợp lệ.', 400, ERROR_CODES.BAD_REQUEST));
+    }
+
+    const authUser =
+      typeof req.user === 'object' && req.user !== null
+        ? (req.user as { id?: unknown })
+        : {};
+
+    const { note } = (req.body ?? {}) as { note?: string };
+    const updated = await submitForTechnicalAppraisal(id, Number(authUser.id), note);
+    return res.status(200).json(buildSuccessResponse(updated));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Controller Trưởng phòng Kỹ thuật thẩm định & gán chuẩn/quy trình (POST /api/v1/service-requests/:id/technical-appraisal)
+ */
+export const reviewTechnicalAppraisalHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      return next(new AppError('Mã phiếu yêu cầu không hợp lệ.', 400, ERROR_CODES.BAD_REQUEST));
+    }
+
+    const authUser =
+      typeof req.user === 'object' && req.user !== null
+        ? (req.user as { id?: unknown })
+        : {};
+
+    const reviewerId = Number(authUser.id);
+    if (!isPositiveInteger(reviewerId)) {
+      return next(new AppError('Không xác định được danh tính người thẩm định.', 401, ERROR_CODES.UNAUTHORIZED));
+    }
+
+    const { decision, technical_review_note, items } = (req.body ?? {}) as {
+      decision?: string;
+      technical_review_note?: string;
+      items?: TechnicalAppraisalItemInput[];
+    };
+
+    if (decision !== 'Approve' && decision !== 'Reject') {
+      return next(new AppError('Quyết định thẩm định phải là "Approve" hoặc "Reject".', 400, ERROR_CODES.BAD_REQUEST));
+    }
+
+    const updated = await reviewTechnicalAppraisal(
+      id,
+      {
+        decision,
+        technical_review_note: typeof technical_review_note === 'string' ? technical_review_note.trim() : null,
+        items: Array.isArray(items) ? items : [],
+      },
+      reviewerId,
+    );
+
+    return res.status(200).json(buildSuccessResponse(updated));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * Controller lấy danh sách phiếu yêu cầu cho màn hình Thẩm định kỹ thuật (GET /api/v1/service-requests/technical-appraisals)
+ */
+export const getTechnicalAppraisalsHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const appraisals = await listTechnicalAppraisals(statusFilter);
+    return res.status(200).json(buildSuccessResponse(appraisals));
+  } catch (error) {
+    return next(error);
+  }
+};
+

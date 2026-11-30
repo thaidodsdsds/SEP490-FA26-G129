@@ -17,6 +17,8 @@ import {
   TechnicianSignedDetailsCard,
 } from './TechnicianDigitalSignatureModal.jsx';
 import TechnicianInspectionConsentBox from './TechnicianInspectionConsentBox.jsx';
+import axios from 'axios';
+import { openSealPdfApi } from '../../services/seal-service.js';
 import './operations.css';
 
 const getTasksCacheKey = (userId) => `isocal_tech_tasks_v4_u_${userId || 'guest'}`;
@@ -145,11 +147,11 @@ function TechnicianPage() {
     return `${window.location.protocol}//${host}${port ? `:${port}` : ''}/mobile/technician`;
   })();
 
-  // ─── Mobile View State ────────────────────────────────────────────────
+  // ─── Mobile View State & Workspace View Mode ─────────────────────────
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && window.innerWidth <= 768,
   );
-  const [mobileView, setMobileView] = useState('list'); // 'list' | 'detail'
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'detail'
 
   useEffect(() => {
     const handleResize = () => {
@@ -704,6 +706,9 @@ function TechnicianPage() {
               signatureProvider: sig?.provider || t.signatureProvider || 'ISOCAL-PKI-SHA256',
               signatureNote: sig?.signature_metadata?.note || t.signatureNote,
               digital_signature: sig,
+              certificate: saved.certificate || t.certificate || null,
+              seal_id: saved.certificate?.seal_id || t.seal_id || null,
+              seal_code: saved.certificate?.seal_code || t.seal_code || null,
               steps: saved.steps?.length ? saved.steps : t.steps,
               measurements: saved.test_points?.length ? saved.test_points : t.measurements,
               pendingSync: false,
@@ -720,7 +725,7 @@ function TechnicianPage() {
 
       setNotice(
         submitFinal
-          ? '✓ Đã ký số điện tử (SHA-256) và lưu toàn bộ biên bản vào CSDL thành công!'
+          ? '✓ Đã ký số điện tử (SHA-256), tự động phát hành Giấy chứng nhận và gửi link kết quả trực tiếp tới email khách hàng!'
           : '✓ Đã lưu tiến độ thực hiện quy trình kỹ thuật và kết quả điểm đo vào hệ thống.',
       );
     } catch (err) {
@@ -730,6 +735,31 @@ function TechnicianPage() {
       );
     } finally {
       setIsSavingRecord(false);
+    }
+  };
+
+  const handlePrintSeal = async (task) => {
+    try {
+      setNotice('⏳ Đang chuẩn bị tem kiểm định để in...');
+      let sealId = task?.seal_id || task?.certificate?.seal_id;
+      if (!sealId) {
+        const res = await axios.get('/api/v1/seals', { params: { limit: 20 } });
+        const matched = res.data?.data?.items?.find(
+          (s) =>
+            Number(s.certificate_id) === Number(task?.certificate?.id) ||
+            (task?.device_id && Number(s.device_id) === Number(task?.device_id)) ||
+            (task?.serial && s.serial_number === task?.serial),
+        );
+        if (matched) sealId = matched.id;
+      }
+      if (sealId) {
+        await openSealPdfApi(sealId);
+        setNotice('✓ Đã mở bản in Tem kiểm định (kèm mã QR tra cứu) trong tab mới.');
+      } else {
+        setNotice('Chưa tìm thấy tem kiểm định được cấp cho thiết bị này.');
+      }
+    } catch (err) {
+      setNotice('Lỗi khi mở bản in tem: ' + (err.message || 'Thử lại sau.'));
     }
   };
 
@@ -833,7 +863,7 @@ function TechnicianPage() {
     });
   }, [filter, search, tasks]);
 
-  const selectedTask = tasks.find((t) => t.id === selectedId) || visibleTasks[0] || tasks[0];
+  const selectedTask = selectedId ? tasks.find((t) => t.id === selectedId) || null : null;
   const isSubmittedLocked = Boolean(selectedTask?.submitted && selectedTask?.review_status !== 'Rejected');
   const completedCount = tasks.filter((t) => t.submitted && t.review_status !== 'Rejected').length;
   const activeCount = tasks.filter((t) => (!t.submitted && t.inspection) || t.review_status === 'Rejected').length;
@@ -1008,37 +1038,37 @@ function TechnicianPage() {
       </div>
 
       {/* ─── Main Technician Workspace ─────────────────────────────── */}
-      <div className={`technician-workspace ${isMobile ? 'mobile-active' : ''}`}>
-        {/* ─── Left/List Panel: Task List ─────────────────────────── */}
-        {(!isMobile || mobileView === 'list') && (
-          <aside className="task-panel">
-            <div className="task-panel-heading">
+      <div className={`technician-workspace ${viewMode === 'list' ? 'view-list' : 'view-detail'}`}>
+        {/* ─── 1. Chế độ Xem Danh sách Công việc (List Mode) ─── */}
+        {viewMode === 'list' && (
+          <aside className="task-panel" style={{ width: '100%', position: 'static' }}>
+            <div className="task-panel-heading" style={{ padding: '0 0 16px 0', borderBottom: '1px solid #e2e8f0', marginBottom: '16px' }}>
               <div>
-                <h2>Danh sách nhiệm vụ</h2>
-                <p>
+                <h2 style={{ fontSize: '1.25rem', color: '#0f172a', margin: '0 0 4px 0' }}>Danh sách nhiệm vụ đo kiểm</h2>
+                <p style={{ color: '#64748b', fontSize: '0.85rem', margin: 0 }}>
                   {visibleTasks.length} thiết bị · {effectiveOnline ? 'Đồng bộ máy chủ' : 'Lưu trữ ngoại tuyến'}
                 </p>
               </div>
             </div>
 
             {/* Search Input */}
-            <label className="search-field task-search">
+            <label className="search-field task-search" style={{ margin: '0 0 14px 0', width: '100%' }}>
               <span aria-hidden="true">⌕</span>
               <input
                 aria-label="Tìm trong lịch công việc"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm thiết bị, model, serial..."
+                placeholder="Tìm thiết bị, model, serial, khách hàng..."
                 value={search}
               />
             </label>
 
             {/* Filter Pills */}
-            <div className="task-filters">
+            <div className="task-filters" style={{ padding: '0 0 14px 0', marginBottom: '16px' }}>
               {[
                 ['all', 'Tất cả'],
-                ['new', 'Mới'],
-                ['in-progress', 'Đang làm'],
-                ['submitted', 'Đã xong'],
+                ['new', 'Chưa bắt đầu (Mới)'],
+                ['in-progress', 'Đang thực hiện'],
+                ['submitted', 'Đã hoàn tất (Đã giải tán)'],
                 ['pending-sync', `Chờ gửi (${pendingSyncCount})`],
               ].map(([value, label]) => (
                 <button
@@ -1053,36 +1083,42 @@ function TechnicianPage() {
               ))}
             </div>
 
-            {/* Task Item Cards */}
-            <div className="task-list">
+            {/* Task Item Cards Grid */}
+            <div
+              className="task-list"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))',
+                gap: '16px',
+              }}
+            >
               {visibleTasks.map((task) => (
-                <button
-                  aria-current={selectedId === task.id ? 'true' : undefined}
-                  className={`task-list-item${selectedId === task.id ? ' current' : ''}`}
+                <div
+                  className="task-card-item"
                   key={task.id}
-                  onClick={() => {
-                    setSelectedId(task.id);
-                    setNotice('');
-                    if (isMobile) setMobileView('detail');
+                  style={{
+                    background: '#ffffff',
+                    border: '1.5px solid #e2e8f0',
+                    borderRadius: '12px',
+                    padding: '16px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    transition: 'all 0.15s ease',
                   }}
-                  type="button"
                 >
-                  <span className="task-device-icon" aria-hidden="true">
-                    ⌁
-                  </span>
-                  <span className="task-list-copy">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <strong>{task.device}</strong>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0284c7', background: '#e0f2fe', padding: '2px 8px', borderRadius: '4px' }}>
+                        {task.workOrder}
+                      </span>
                       {task.pendingSync && (
                         <span className="task-offline-tag" title="Chưa đồng bộ lên máy chủ">
                           ⚡ Offline
                         </span>
                       )}
-                    </div>
-                    <small>{task.model} · SN: {task.serial}</small>
-                    <small style={{ color: '#0284c7', fontWeight: 600 }}>{task.customer}</small>
-                    <small>{task.scheduled} · {task.location}</small>
-                    <div style={{ display: 'flex', gap: '6px', marginTop: '3px', alignItems: 'center' }}>
                       <span
                         className={`status-badge ${task.review_status === 'Rejected'
                             ? 'status-rejected'
@@ -1092,23 +1128,78 @@ function TechnicianPage() {
                                 ? 'status-progress'
                                 : 'status-new'
                           }`}
+                        style={{ fontSize: '0.72rem' }}
                       >
                         {task.review_status === 'Rejected'
                           ? '⚠️ Yêu cầu đo lại'
                           : task.submitted
-                            ? 'Đã trình Review'
+                            ? '✓ Đã xong / Cấp GCN'
                             : task.inspection
                               ? 'Đang đo kiểm'
                               : 'Chưa bắt đầu'}
                       </span>
-                      {isMobile && <span style={{ marginLeft: 'auto', fontSize: '0.85rem', color: '#94a3b8' }}>→</span>}
                     </div>
-                  </span>
-                </button>
+
+                    <h3 style={{ fontSize: '1rem', color: '#0f172a', margin: '4px 0 2px 0', lineHeight: 1.3 }}>
+                      {task.device}
+                    </h3>
+                    <div style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '6px' }}>
+                      {task.model} · SN: <strong>{task.serial}</strong>
+                    </div>
+
+                    <div style={{ fontSize: '0.82rem', color: '#0369a1', fontWeight: 600, marginBottom: '4px' }}>
+                      🏢 {task.customer}
+                    </div>
+
+                    <div style={{ fontSize: '0.76rem', color: '#475569', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span>🕒 {task.scheduled}</span>
+                      <span>·</span>
+                      <span>📍 {task.location}</span>
+                    </div>
+                  </div>
+
+                  <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '10px' }}>
+                    {task.submitted ? (
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          className="button button-secondary"
+                          onClick={() => {
+                            setSelectedId(task.id);
+                            setViewMode('detail');
+                          }}
+                          style={{ flex: 1, fontSize: '0.82rem', fontWeight: 600 }}
+                          type="button"
+                        >
+                          Xem lại kết quả
+                        </button>
+                        <button
+                          className="button button-primary"
+                          onClick={() => handlePrintSeal(task)}
+                          style={{ background: '#059669', borderColor: '#059669', fontSize: '0.82rem', fontWeight: 600 }}
+                          type="button"
+                        >
+                          🏷️ In Tem
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        className="button button-primary"
+                        onClick={() => {
+                          setSelectedId(task.id);
+                          setViewMode('detail');
+                        }}
+                        style={{ width: '100%', fontSize: '0.88rem', fontWeight: 700 }}
+                        type="button"
+                      >
+                        {task.inspection ? 'Tiếp tục đo kiểm ➔' : 'Tiến hành đo đạc ➔'}
+                      </button>
+                    )}
+                  </div>
+                </div>
               ))}
 
               {!visibleTasks.length && (
-                <div className="task-empty">
+                <div className="task-empty" style={{ gridColumn: '1 / -1', padding: '40px', textAlign: 'center' }}>
                   <strong>Không có công việc nào</strong>
                   <span>Thử thay đổi từ khóa hoặc bộ lọc nhiệm vụ.</span>
                 </div>
@@ -1117,28 +1208,89 @@ function TechnicianPage() {
           </aside>
         )}
 
-        {/* ─── Right/Detail Panel: Calibration & Measurement ─────── */}
-        {(!isMobile || mobileView === 'detail') && (
+        {/* ─── 2. Chế độ Tiến hành Đo đạc / Chi tiết (Detail Workspace) ─── */}
+        {viewMode === 'detail' && (
           selectedTask ? (
-            <section aria-label="Chi tiết công việc" className="task-detail">
-              {/* Mobile Back Button Bar */}
-              {isMobile && (
-                <div className="mobile-detail-top-nav">
+            <section aria-label="Chi tiết công việc" className="task-detail" style={{ width: '100%', maxWidth: '1200px', margin: '0 auto' }}>
+            {/* Top Navigation Bar: Back to List */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '18px',
+                background: '#f8fafc',
+                padding: '12px 18px',
+                borderRadius: '10px',
+                border: '1px solid #e2e8f0',
+              }}
+            >
+              <button
+                className="button button-secondary"
+                onClick={() => {
+                  setViewMode('list');
+                  setSelectedId(null);
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+                type="button"
+              >
+                ← Quay lại danh sách công việc
+              </button>
+              <div style={{ textAlign: 'right' }}>
+                <strong style={{ fontSize: '0.95rem', color: '#0f172a' }}>{selectedTask.device}</strong>
+                <div style={{ fontSize: '0.78rem', color: '#0284c7' }}>
+                  {selectedTask.customer} · Mã lệnh: {selectedTask.workOrder}
+                </div>
+              </div>
+            </div>
+
+            {/* Celebratory Banner when task is done / auto-approved */}
+            {isSubmittedLocked && (
+              <div
+                style={{
+                  background: '#f0fdf4',
+                  border: '1.5px solid #86efac',
+                  borderRadius: '12px',
+                  padding: '16px 20px',
+                  marginBottom: '20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#166534', fontWeight: 700, fontSize: '0.98rem' }}>
+                    <span>✓</span> ĐÃ HOÀN TẤT &amp; TỰ ĐỘNG PHÁT HÀNH KẾT QUẢ HIỆU CHUẨN!
+                  </div>
+                  <p style={{ margin: '4px 0 0', color: '#15803d', fontSize: '0.82rem' }}>
+                    Giấy chứng nhận điện tử và Tem kiểm định QR đã được cấp thành công. Công việc đã được giải tán khỏi danh sách chờ đo.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
                   <button
-                    className="mobile-back-btn"
-                    onClick={() => setMobileView('list')}
+                    className="button button-primary"
+                    onClick={() => handlePrintSeal(selectedTask)}
+                    style={{ background: '#059669', borderColor: '#059669', fontWeight: 700 }}
                     type="button"
                   >
-                    ← Lịch công việc
+                    🏷️ In Tem Kiểm Định (Dán máy)
                   </button>
-                  <span className="mobile-task-title-small">
-                    {selectedTask.workOrder} · {selectedTask.device}
-                  </span>
-                  <span className={`mobile-status-pill ${effectiveOnline ? 'on' : 'off'}`}>
-                    {effectiveOnline ? '● Online' : '● Offline'}
-                  </span>
+                  <button
+                    className="button button-secondary"
+                    onClick={() => {
+                      setViewMode('list');
+                      setSelectedId(null);
+                    }}
+                    style={{ fontWeight: 600 }}
+                    type="button"
+                  >
+                    📋 Quay lại danh sách công việc
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
 
               {/* Task Detail Header */}
               <div className="task-detail-heading">
@@ -1985,20 +2137,41 @@ function TechnicianPage() {
                   </span>
                 </div>
 
-                <button
-                  className="button button-primary"
-                  disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
-                  onClick={handleSignAndSubmit}
-                  type="button"
-                >
-                  {selectedTask.review_status === 'Rejected'
-                    ? '✍ Ký số & Nộp lại'
-                    : isSubmittedLocked
-                      ? '✓ Đã trình soát xét'
-                      : effectiveOnline
-                        ? '✍ Ký số & Trình duyệt'
-                        : '✍ Ký số & Lưu ngoại tuyến'}
-                </button>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  {isSubmittedLocked && (
+                    <button
+                      className="button button-secondary"
+                      onClick={() => handlePrintSeal(selectedTask)}
+                      style={{
+                        background: '#f0fdf4',
+                        color: '#166534',
+                        borderColor: '#86efac',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                      title="In Tem hiệu chuẩn QR để dán trực tiếp lên thiết bị/máy"
+                      type="button"
+                    >
+                      🏷️ In Tem Kiểm Định (Dán máy)
+                    </button>
+                  )}
+                  <button
+                    className="button button-primary"
+                    disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
+                    onClick={handleSignAndSubmit}
+                    type="button"
+                  >
+                    {selectedTask.review_status === 'Rejected'
+                      ? '✍ Ký số & Nộp lại'
+                      : isSubmittedLocked
+                        ? '✓ Đã hoàn tất'
+                        : effectiveOnline
+                          ? '✍ Ký số & Hoàn tất'
+                          : '✍ Ký số & Lưu ngoại tuyến'}
+                  </button>
+                </div>
               </div>
 
               <TechnicianSignedDetailsCard
@@ -2020,26 +2193,52 @@ function TechnicianPage() {
                       {selectedTask.measurements.length} điểm đo
                     </small>
                   </div>
-                  <button
-                    className="button button-primary mobile-sign-btn"
-                    disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
-                    onClick={handleSignAndSubmit}
-                    type="button"
-                  >
-                    {selectedTask.review_status === 'Rejected'
-                      ? 'Ký & Nộp lại'
-                      : isSubmittedLocked
-                        ? '✓ Đã trình'
-                        : 'Ký số & Trình'}
-                  </button>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    {isSubmittedLocked && (
+                      <button
+                        className="button button-secondary mobile-sign-btn"
+                        onClick={() => handlePrintSeal(selectedTask)}
+                        style={{
+                          background: '#f0fdf4',
+                          color: '#166534',
+                          borderColor: '#86efac',
+                          fontWeight: 700,
+                          padding: '0 10px',
+                        }}
+                        type="button"
+                      >
+                        🏷️ In Tem
+                      </button>
+                    )}
+                    <button
+                      className="button button-primary mobile-sign-btn"
+                      disabled={isSubmittedLocked || !isTaskReady(selectedTask)}
+                      onClick={handleSignAndSubmit}
+                      type="button"
+                    >
+                      {selectedTask.review_status === 'Rejected'
+                        ? 'Ký & Nộp lại'
+                        : isSubmittedLocked
+                          ? '✓ Đã hoàn tất'
+                          : 'Ký số & Nộp'}
+                    </button>
+                  </div>
                 </div>
               )}
             </section>
           ) : (
-            <section aria-label="Chi tiết công việc" className="task-detail task-detail-empty">
-              <span aria-hidden="true">▤</span>
-              <h2>Chọn công việc để bắt đầu</h2>
-              <p>Chọn một thiết bị trong lịch công việc để xem quy trình và nhập kết quả đo.</p>
+            <section aria-label="Chi tiết công việc" className="task-detail task-detail-empty" style={{ width: '100%', maxWidth: '600px', margin: '40px auto', textAlign: 'center', padding: '40px' }}>
+              <span aria-hidden="true" style={{ fontSize: '3rem' }}>▤</span>
+              <h2>Chưa chọn công việc để bắt đầu</h2>
+              <p>Vui lòng quay lại danh sách công việc để chọn thiết bị cần đo đạc.</p>
+              <button
+                className="button button-primary"
+                onClick={() => setViewMode('list')}
+                style={{ marginTop: '16px' }}
+                type="button"
+              >
+                ← Quay lại danh sách công việc
+              </button>
             </section>
           )
         )}

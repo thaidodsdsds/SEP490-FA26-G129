@@ -18,6 +18,7 @@ const {
   findOneCustomer,
   findDevices,
   findServiceTypes,
+  findOneServiceTypeMock,
   findServiceRequestsMock,
   findOneServiceRequestMock,
   createServiceRequestMock,
@@ -32,6 +33,7 @@ const {
   findOneCustomer: vi.fn(),
   findDevices: vi.fn(),
   findServiceTypes: vi.fn(),
+  findOneServiceTypeMock: vi.fn(),
   findServiceRequestsMock: vi.fn(),
   findOneServiceRequestMock: vi.fn(),
   createServiceRequestMock: vi.fn(),
@@ -64,6 +66,7 @@ describe('Service Requests Module API', () => {
     findOneCustomer.mockReset();
     findDevices.mockReset();
     findServiceTypes.mockReset();
+    findOneServiceTypeMock.mockReset();
     findServiceRequestsMock.mockReset();
     findOneServiceRequestMock.mockReset();
     createServiceRequestMock.mockReset().mockImplementation((payload) => ({ ...payload }));
@@ -84,7 +87,7 @@ describe('Service Requests Module API', () => {
         return { find: findDevices };
       }
       if (entity === ServiceType) {
-        return { find: findServiceTypes };
+        return { find: findServiceTypes, findOne: findOneServiceTypeMock };
       }
       if (entity === ServiceRequest) {
         return {
@@ -159,6 +162,10 @@ describe('Service Requests Module API', () => {
           {
             id: 88,
             request_code: 'SR-2026-088',
+            technical_reviewed_by: null,
+            technical_reviewer_name: null,
+            technical_reviewed_at: null,
+            technical_review_note: null,
             created_at: '2026-10-28T11:30:00.000Z',
             customer: {
               id: 1,
@@ -171,6 +178,10 @@ describe('Service Requests Module API', () => {
           {
             id: 12,
             request_code: 'SR-2026-012',
+            technical_reviewed_by: null,
+            technical_reviewer_name: null,
+            technical_reviewed_at: null,
+            technical_review_note: null,
             created_at: '2026-05-10T09:00:00.000Z',
             customer: {
               id: 2,
@@ -477,7 +488,7 @@ describe('Service Requests Module API', () => {
         customer_id: 1,
         created_by: 8,
         location_type: 'In-lab',
-        status: 'New',
+        status: 'PendingTechnicalReview',
         items: [
           {
             id: 500,
@@ -495,6 +506,64 @@ describe('Service Requests Module API', () => {
           },
         ],
       });
+    });
+
+    it('creates a service request when Sales only selects devices without specifying service_type_id', async () => {
+      findOneCustomer.mockResolvedValue({ id: 1, assigned_sales_id: 8 });
+      findDevices.mockResolvedValue([
+        { id: 10, customer_id: 1, name: 'Đồng hồ vạn năng' },
+      ]);
+      findOneServiceTypeMock.mockResolvedValue({
+        id: 1,
+        name: 'Hiệu chuẩn đồng hồ vạn năng',
+        kind: 'Calibration',
+        field: 'DIEN',
+        status: 'Active',
+      });
+      findServiceTypes.mockResolvedValue([
+        {
+          id: 1,
+          name: 'Hiệu chuẩn đồng hồ vạn năng',
+          kind: 'Calibration',
+          field: 'DIEN',
+          standard_code: 'ĐLVN 142:2004',
+          measuring_range: '0 - 1000V',
+          description: null,
+          status: 'Active',
+          calibration_procedures: [{ id: 101, version: 'V1.0', status: 'Active' }],
+        },
+      ]);
+      saveServiceRequestMock.mockImplementation(async (sr) => ({
+        id: 89,
+        created_at: new Date('2026-11-18T10:00:00.000Z'),
+        ...sr,
+      }));
+      saveServiceRequestItemMock.mockImplementation(async (items) =>
+        items.map((item: Record<string, unknown>, idx: number) => ({
+          id: 510 + idx,
+          ...item,
+        })),
+      );
+
+      const response = await request(app)
+        .post('/api/v1/service-requests')
+        .set('Authorization', `Bearer ${createToken('Sales', 8)}`)
+        .send({
+          customer_id: 1,
+          location_type: 'In-lab',
+          items: [
+            {
+              device_id: 10,
+            },
+          ],
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.success).toBe(true);
+      expect(response.body.data.id).toBe(89);
+      expect(response.body.data.items).toHaveLength(1);
+      expect(response.body.data.items[0].device_id).toBe(10);
+      expect(response.body.data.items[0].service_type_id).toBe(1);
     });
 
     it('resolves customer_id from Account and saves attachments when created by a Customer user', async () => {
@@ -556,7 +625,7 @@ describe('Service Requests Module API', () => {
         customer_id: 1,
         created_by: 20,
         location_type: 'On-site',
-        status: 'New',
+        status: 'PendingTechnicalReview',
         attachments: [
           {
             id: 700,

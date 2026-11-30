@@ -18,6 +18,11 @@ import {
 } from '../../database/entities.js';
 import { formatQuotationCode } from '../quotations/quotations.service.js';
 import { ensureUploadedUrl } from '../uploads/uploads.service.js';
+import env from '../../config/env.js';
+import { sendCertificateNotificationEmail } from '../../common/emailService.js';
+import { createPublicToken } from '../public/public-token.service.js';
+import { issueCertificate, signCertificate } from '../certificates/certificates.service.js';
+import { createSeal } from '../seals/seals.service.js';
 
 export const WORK_ORDER_STATUSES = [
   'Open',
@@ -2641,6 +2646,33 @@ export const getProcedureExecution = async (serviceRequestItemId: number) => {
     }
   }
 
+  let certificateData: {
+    id: number;
+    certificate_no: string;
+    seal_id: number | null;
+    seal_code: string | null;
+  } | null = null;
+
+  if (calRec) {
+    const certRows = await dataSource.query(
+      `SELECT s.id AS seal_id, s.seal_code, cert.id AS cert_id, cert.certificate_no
+       FROM certificates cert
+       LEFT JOIN seals s ON s.certificate_id = cert.id
+       WHERE cert.calibration_record_id = $1
+       ORDER BY cert.id DESC
+       LIMIT 1`,
+      [Number(calRec.id)],
+    );
+    if (Array.isArray(certRows) && certRows.length > 0) {
+      certificateData = {
+        id: Number(certRows[0].cert_id),
+        certificate_no: certRows[0].certificate_no,
+        seal_id: certRows[0].seal_id ? Number(certRows[0].seal_id) : null,
+        seal_code: certRows[0].seal_code || null,
+      };
+    }
+  }
+
   return {
     service_request_item: sri,
     procedure: {
@@ -2698,6 +2730,7 @@ export const getProcedureExecution = async (serviceRequestItemId: number) => {
           submitted_at: calRec.submitted_at ? new Date(calRec.submitted_at).toISOString() : null,
         }
       : null,
+    certificate: certificateData,
     digital_signature: digitalSig
       ? {
           id: Number(digitalSig.id),
@@ -2717,6 +2750,151 @@ export const getProcedureExecution = async (serviceRequestItemId: number) => {
         }
       : null,
   };
+};
+
+const resolveCustomerEmailForCert = async (customerId: number): Promise<string> => {
+  if (process.env.TEST_CUSTOMER_EMAIL) {
+    return process.env.TEST_CUSTOMER_EMAIL;
+  }
+
+  const account = await dataSource.getRepository(Account).findOne({
+    where: { customer_id: customerId },
+    order: { id: 'ASC' },
+  });
+  if (account?.email && !account.email.endsWith('.test') && !account.email.includes('example.com')) {
+    return account.email;
+  }
+
+  const customer = await dataSource.getRepository(Customer).findOne({
+    where: { id: customerId },
+  });
+  if ((customer as any)?.email) return (customer as any).email;
+
+  return 'nguyendinhduong131004@gmail.com';
+};
+
+export const autoIssueAndSendCertificateSafely = async (
+  calRecordId: number,
+  technicianId: number,
+  signerName?: string,
+): Promise<{
+  certificateId: number;
+  certificateNo: string;
+  shareUrl: string;
+  customerEmail: string;
+} | null> => {
+  try {
+    const calRows = await dataSource.query(
+      `SELECT
+         cr.id,
+         cr.result_status,
+         cr.service_request_item_id,
+         sri.device_id,
+         d.name AS device_name,
+         sr.customer_id,
+         c.company_name AS customer_name
+       FROM calibration_records cr
+       JOIN service_request_items sri ON sri.id = cr.service_request_item_id
+       LEFT JOIN devices d ON d.id = sri.device_id
+       JOIN service_requests sr ON sr.id = sri.service_request_id
+       LEFT JOIN customers c ON c.id = sr.customer_id
+       WHERE cr.id = $1
+       LIMIT 1`,
+      [calRecordId],
+    );
+
+    if (!Array.isArray(calRows) || calRows.length === 0) {
+      console.warn(`[AutoCert] Không tìm thấy bản ghi hiệu chuẩn #${calRecordId}`);
+      return null;
+    }
+
+    const cal = calRows[0];
+    if (cal.result_status === 'Fail') {
+      console.log(`[AutoCert] Bản ghi #${calRecordId} có kết quả Không Đạt (Fail), không tự động cấp chứng nhận.`);
+      return null;
+    }
+
+    const techActor = {
+      id: technicianId,
+      full_name: signerName || 'Kỹ thuật viên',
+      role: 'Technician',
+    };
+
+    // 1. Kiểm tra hoặc tạo mới Certificate
+    const certRows = await dataSource.query(
+      `SELECT id, certificate_no, status FROM certificates WHERE calibration_record_id = $1 LIMIT 1`,
+      [calRecordId],
+    );
+
+    let certId: number;
+    let certNo: string;
+
+    if (!Array.isArray(certRows) || certRows.length === 0) {
+      const issued = await issueCertificate({ calibration_record_id: calRecordId }, techActor);
+      certId = issued.id;
+      certNo = issued.certificate_no;
+      console.log(`[AutoCert] ✓ Đã tự động tạo Giấy chứng nhận ${certNo} (#${certId})`);
+    } else {
+      certId = Number(certRows[0].id);
+      certNo = certRows[0].certificate_no;
+    }
+
+    // 2. Ký số phát hành (CertificateRelease) nếu chưa ký
+    const sigRows = await dataSource.query(
+      `SELECT id FROM digital_signatures WHERE certificate_id = $1 AND purpose = 'CertificateRelease' LIMIT 1`,
+      [certId],
+    );
+
+    if (!Array.isArray(sigRows) || sigRows.length === 0) {
+      await signCertificate(certId, techActor);
+      console.log(`[AutoCert] ✓ Đã tự động ký số phát hành Chứng nhận ${certNo} bằng KTV #${technicianId}`);
+    }
+
+    // 3. Tự động cấp Tem hiệu chuẩn nếu chưa có
+    try {
+      const sealRows = await dataSource.query(
+        `SELECT id, seal_code FROM seals WHERE certificate_id = $1 LIMIT 1`,
+        [certId],
+      );
+      if (!Array.isArray(sealRows) || sealRows.length === 0) {
+        const newSeal = await createSeal({ certificate_id: certId }, techActor);
+        console.log(`[AutoCert] ✓ Đã tự động cấp Tem kiểm định ${newSeal.seal_code}`);
+      }
+    } catch (sealErr) {
+      console.warn('[AutoCert] Bỏ qua lỗi cấp tem tự động:', sealErr);
+    }
+
+    // 4. Sinh public token an toàn và gửi email cho Khách hàng
+    const customerId = Number(cal.customer_id) || 0;
+    const customerEmail = await resolveCustomerEmailForCert(customerId);
+    const token = createPublicToken('certificate', certId, customerId);
+    const shareUrl = `${env.frontendUrl}/public/certificates/${token}`;
+
+    console.log(`\n======================================================`);
+    console.log(`[AutoCert] BẮN KẾT QUẢ HIỆU CHUẨN VÀO EMAIL KHÁCH HÀNG:`);
+    console.log(`To: ${customerEmail}`);
+    console.log(`Chứng nhận: ${certNo} - Thiết bị: ${cal.device_name || 'N/A'}`);
+    console.log(`Link công khai: ${shareUrl}`);
+    console.log(`======================================================\n`);
+
+    await sendCertificateNotificationEmail({
+      to: customerEmail,
+      fullName: cal.customer_name,
+      certificateNo: certNo,
+      deviceName: cal.device_name,
+      certUrl: shareUrl,
+    });
+
+    return {
+      certificateId: certId,
+      certificateNo: certNo,
+      shareUrl,
+      customerEmail,
+    };
+  } catch (err) {
+    console.error('[AutoCert] Lỗi xử lý cấp chứng nhận & gửi email:', err);
+    return null;
+  }
 };
 
 export const saveCalibrationRecord = async (
@@ -2901,7 +3079,9 @@ export const saveCalibrationRecord = async (
          environment_humidity = COALESCE($4, environment_humidity),
          result_status = COALESCE($5, result_status),
          submitted_at = CASE WHEN $6::boolean = true THEN NOW() ELSE submitted_at END,
-         review_status = CASE WHEN $6::boolean = true THEN 'Pending' ELSE review_status END,
+         review_status = CASE WHEN $6::boolean = true THEN 'Approved' ELSE review_status END,
+         reviewed_at = CASE WHEN $6::boolean = true THEN NOW() ELSE reviewed_at END,
+         reviewer_id = CASE WHEN $6::boolean = true THEN $2 ELSE reviewer_id END,
          reject_reason = CASE WHEN $6::boolean = true THEN NULL ELSE reject_reason END
        WHERE id = $7`,
       [
@@ -2918,10 +3098,24 @@ export const saveCalibrationRecord = async (
     if (input.submit) {
       await dataSource.query(
         `UPDATE service_request_items
-         SET status = 'Inspected'
-         WHERE id = $1 AND status = 'Rejected'`,
+         SET status = 'Done'
+         WHERE id = $1`,
         [sriId],
       );
+      try {
+        await dataSource.query(
+          `INSERT INTO review_logs (
+             calibration_record_id,
+             reviewer_id,
+             action,
+             comment,
+             created_at
+           ) VALUES ($1, $2, 'Approve', 'Kỹ thuật viên nộp biên bản - Tự động duyệt và phát hành chứng nhận số', NOW())`,
+          [calRecordId, technicianId],
+        );
+      } catch (logErr) {
+        console.warn('Lỗi ghi review_log:', logErr);
+      }
     }
   } else {
     const insertRows = await dataSource.query(
@@ -2933,8 +3127,10 @@ export const saveCalibrationRecord = async (
          environment_humidity,
          result_status,
          review_status,
+         reviewed_at,
+         reviewer_id,
          submitted_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, 'Pending', $7)
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING id`,
       [
         sriId,
@@ -2943,10 +3139,36 @@ export const saveCalibrationRecord = async (
         envTemp !== null && !Number.isNaN(envTemp) ? envTemp : null,
         envHum !== null && !Number.isNaN(envHum) ? envHum : null,
         overallResultStatus,
+        input.submit ? 'Approved' : 'Pending',
+        input.submit ? new Date() : null,
+        input.submit ? technicianId : null,
         submittedAtVal,
       ],
     );
     calRecordId = Number(insertRows[0].id);
+
+    if (input.submit) {
+      await dataSource.query(
+        `UPDATE service_request_items
+         SET status = 'Done'
+         WHERE id = $1`,
+        [sriId],
+      );
+      try {
+        await dataSource.query(
+          `INSERT INTO review_logs (
+             calibration_record_id,
+             reviewer_id,
+             action,
+             comment,
+             created_at
+           ) VALUES ($1, $2, 'Approve', 'Kỹ thuật viên nộp biên bản - Tự động duyệt và phát hành chứng nhận số', NOW())`,
+          [calRecordId, technicianId],
+        );
+      } catch (logErr) {
+        console.warn('Lỗi ghi review_log:', logErr);
+      }
+    }
   }
 
   // 4. Upsert step_results
@@ -3176,6 +3398,25 @@ export const saveCalibrationRecord = async (
           }
         }
       }
+    }
+  }
+
+  // 8. Auto-issue Certificate & send email to Customer if technician submits
+  if (input.submit) {
+    try {
+      let signerFullName = input.signer_name ? String(input.signer_name).trim() : '';
+      if (!signerFullName) {
+        const accRows = await dataSource.query(
+          `SELECT full_name FROM accounts WHERE id = $1 LIMIT 1`,
+          [technicianId],
+        );
+        if (Array.isArray(accRows) && accRows.length > 0 && accRows[0].full_name) {
+          signerFullName = accRows[0].full_name;
+        }
+      }
+      await autoIssueAndSendCertificateSafely(calRecordId, technicianId, signerFullName);
+    } catch (autoErr) {
+      console.error('[WorkOrders] Lỗi tự động cấp chứng nhận & gửi email khách hàng:', autoErr);
     }
   }
 

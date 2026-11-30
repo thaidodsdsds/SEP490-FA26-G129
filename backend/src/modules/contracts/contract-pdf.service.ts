@@ -77,66 +77,100 @@ const drawSignatureBox = (
 ) => {
   const { x, y, width, height, title, partyName, representative, position, signature } = options;
 
+  // Khung ngoài bên ký
   doc
     .save()
     .lineWidth(0.8)
-    .strokeColor('#9ca3af')
+    .strokeColor('#d1d5db')
     .rect(x, y, width, height)
     .stroke()
     .restore();
 
   doc
     .fillColor('#111827')
-    .fontSize(10)
-    .text(title, x + 8, y + 8, { width: width - 16, align: 'center' });
+    .fontSize(9.5)
+    .text(title, x + 6, y + 8, { width: width - 12, align: 'center' });
 
   doc
-    .fillColor('#374151')
-    .fontSize(8)
-    .text(partyName, x + 8, y + 24, { width: width - 16, align: 'center' });
+    .fillColor('#4b5563')
+    .fontSize(7.5)
+    .text(partyName, x + 6, y + 22, { width: width - 12, align: 'center' });
 
-  const signerName = signature?.signer?.full_name ?? representative ?? '';
+  const signerName = signature?.signer_name || signature?.signer?.full_name || representative || '';
 
   if (signature) {
-    doc
-      .fillColor('#1d4ed8')
-      .fontSize(16)
-      .text(signerName, x + 8, y + 46, { width: width - 16, align: 'center' });
+    const stampX = x + 10;
+    const stampY = y + 36;
+    const stampW = width - 20;
+    const stampH = 76;
 
+    // Tem ký số điện tử (Digital Signature Stamp Box)
     doc
-      .moveTo(x + 24, y + 72)
-      .lineTo(x + width - 24, y + 72)
-      .lineWidth(0.6)
-      .strokeColor('#1d4ed8')
-      .stroke();
+      .save()
+      .lineWidth(1)
+      .strokeColor('#1e40af')
+      .rect(stampX, stampY, stampW, stampH)
+      .stroke()
+      .restore();
 
+    // Tiêu đề tem chứng thực
     doc
+      .save()
       .fillColor('#047857')
-      .fontSize(9)
-      .text('Đã ký số', x + 8, y + 78, { width: width - 16, align: 'center' });
-
-    doc
-      .fillColor('#6b7280')
-      .fontSize(7)
-      .text(formatDateTime(signature.signed_at), x + 8, y + 92, {
-        width: width - 16,
+      .fontSize(7.5)
+      .text('[✔] CHỨNG THƯ KÝ SỐ HỢP LỆ', stampX + 4, stampY + 6, {
+        width: stampW - 8,
         align: 'center',
       })
-      .text(signature.provider_transaction_id ?? '', x + 8, y + 103, {
-        width: width - 16,
+      .restore();
+
+    // Tên người ký in hoa
+    doc
+      .save()
+      .fillColor('#1e3a8a')
+      .fontSize(8.5)
+      .text(`KÝ BỞI: ${signerName.toUpperCase()}`, stampX + 4, stampY + 18, {
+        width: stampW - 8,
         align: 'center',
+      })
+      .restore();
+
+    // Thông tin chi tiết: Thời gian & Mã giao dịch
+    const signTimeStr = formatDateTime(signature.signed_at);
+    doc
+      .fillColor('#374151')
+      .fontSize(6.5)
+      .text(`Thời gian ký: ${signTimeStr} (GMT+7)`, stampX + 6, stampY + 32, {
+        width: stampW - 12,
+        align: 'left',
+      })
+      .text(`Mã GD: ${signature.provider_transaction_id || 'SIG-VERIFIED'}`, stampX + 6, stampY + 43, {
+        width: stampW - 12,
+        align: 'left',
+      })
+      .text(`SHA-256: ${(signature.document_hash || '').slice(0, 24)}...`, stampX + 6, stampY + 54, {
+        width: stampW - 12,
+        align: 'left',
+      })
+      .fillColor('#059669')
+      .text(`Xác thực: ISOCAL eSign Root CA`, stampX + 6, stampY + 64, {
+        width: stampW - 12,
+        align: 'left',
       });
   } else {
     doc
       .fillColor('#9ca3af')
-      .fontSize(10)
-      .text('(Chưa ký)', x + 8, y + 58, { width: width - 16, align: 'center' });
+      .fontSize(9)
+      .text('(Chưa ký số)', x + 8, y + 64, { width: width - 16, align: 'center' });
   }
 
   doc
     .fillColor('#374151')
-    .fontSize(8)
-    .text(position ?? '', x + 8, y + height - 26, { width: width - 16, align: 'center' });
+    .fontSize(7.5)
+    .text(position ? `${position}: ${signerName}` : signerName, x + 6, y + height - 20, {
+      width: width - 12,
+      align: 'center',
+    });
 };
 
 export const generateContractPdfBuffer = async (

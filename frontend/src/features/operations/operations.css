@@ -690,6 +690,12 @@
   gap: 18px;
 }
 
+.technician-workspace.view-list,
+.technician-workspace.view-detail {
+  display: block;
+  width: 100%;
+}
+
 .task-panel {
   position: sticky;
   top: 16px;

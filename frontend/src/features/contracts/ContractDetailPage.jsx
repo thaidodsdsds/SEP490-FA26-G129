@@ -13,6 +13,8 @@ import {
 } from '../../services/contract-service.js';
 import { formatCurrency, formatDate } from '../../utils/formatters.js';
 import { getStatusClass, getStatusLabel } from './contractConstants.js';
+import DigitalSignatureStamp from '../../components/DigitalSignatureStamp.jsx';
+import ConfirmModal from '../../components/ui/ConfirmModal.jsx';
 import './contracts.css';
 
 const formatLongDate = (value) => {
@@ -108,18 +110,56 @@ function ContractDetailPage({ basePath }) {
     load();
   }, [load]);
 
-  const runAction = async (action, confirmMessage) => {
-    if (confirmMessage && !window.confirm(confirmMessage)) return;
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    title: '',
+    message: '',
+    confirmText: 'Xác nhận',
+    confirmVariant: 'primary',
+    onConfirm: null,
+  });
+
+  const closeConfirmModal = () =>
+    setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+
+  const executeAction = async (action) => {
     setBusy(true);
     setActionError('');
     try {
       const updated = await action(contract.id);
       setContract(updated);
+      closeConfirmModal();
     } catch (actionFailure) {
       setActionError(extractApiErrorMessage(actionFailure, 'Thao tác không thành công.'));
     } finally {
       setBusy(false);
     }
+  };
+
+  const runAction = (action, confirmOptions) => {
+    if (typeof confirmOptions === 'string') {
+      setConfirmModal({
+        isOpen: true,
+        title: 'Xác nhận thao tác',
+        message: confirmOptions,
+        confirmText: 'Xác nhận',
+        confirmVariant: 'primary',
+        onConfirm: () => executeAction(action),
+      });
+      return;
+    }
+    if (confirmOptions && typeof confirmOptions === 'object') {
+      setConfirmModal({
+        isOpen: true,
+        title: confirmOptions.title || 'Xác nhận thao tác',
+        message: confirmOptions.message,
+        confirmText: confirmOptions.confirmText || 'Xác nhận',
+        confirmVariant: confirmOptions.confirmVariant || 'primary',
+        onConfirm: () => executeAction(action),
+      });
+      return;
+    }
+    executeAction(action);
   };
 
   const submitReject = async () => {
@@ -162,6 +202,55 @@ function ContractDetailPage({ basePath }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const [sharing, setSharing] = useState(false);
+  const [shareToast, setShareToast] = useState(null);
+
+  const handleCopyShareLink = async () => {
+    setSharing(true);
+    try {
+      const res = await fetch(`/api/v1/public/staff/contracts/${contract.id}/share-link`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Không thể lấy link ký.');
+      await navigator.clipboard.writeText(data.data.share_url);
+      setShareToast('Đã sao chép liên kết ký hợp đồng gửi khách hàng (không cần đăng nhập)!');
+      setTimeout(() => setShareToast(null), 4000);
+    } catch (err) {
+      setActionError(`Lỗi: ${err.message}`);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const handleSendEmail = () => {
+    setConfirmModal({
+      isOpen: true,
+      title: 'Gửi email mời ký hợp đồng điện tử',
+      message: `Hệ thống sẽ gửi email kèm liên kết ký hợp đồng và mã xác thực OTP tới khách hàng ${contract.party_a_name}. Bạn có muốn tiếp tục?`,
+      confirmText: 'Gửi email ngay',
+      confirmVariant: 'primary',
+      onConfirm: async () => {
+        setSharing(true);
+        try {
+          const res = await fetch(`/api/v1/public/staff/contracts/${contract.id}/send-email`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.message || 'Không thể gửi email.');
+          setShareToast(data.data?.message || 'Đã gửi email mời ký hợp đồng thành công!');
+          closeConfirmModal();
+          setTimeout(() => setShareToast(null), 4000);
+        } catch (err) {
+          setActionError(`Lỗi: ${err.message}`);
+        } finally {
+          setSharing(false);
+        }
+      },
+    });
   };
 
   if (loading) {
@@ -229,7 +318,12 @@ function ContractDetailPage({ basePath }) {
               className="button button-primary"
               disabled={busy}
               onClick={() =>
-                runAction(submitContractApi, 'Gửi hợp đồng cho Admin/CEO duyệt? Sau khi gửi, Sales không thể chỉnh sửa.')
+                runAction(submitContractApi, {
+                  title: 'Xác nhận gửi duyệt hợp đồng',
+                  message: 'Gửi hợp đồng cho CEO (Lê Đắc Luật) duyệt & ký số? Sau khi gửi, Sales không thể chỉnh sửa.',
+                  confirmText: 'Gửi duyệt ngay',
+                  confirmVariant: 'primary',
+                })
               }
               type="button"
             >
@@ -242,11 +336,16 @@ function ContractDetailPage({ basePath }) {
               className="button button-success"
               disabled={busy}
               onClick={() =>
-                runAction(approveContractApi, 'Duyệt và ký số cho Bên B? Hợp đồng sẽ chuyển sang trạng thái Đã duyệt.')
+                runAction(approveContractApi, {
+                  title: 'CEO Phê duyệt & Ký số cho Bên B (ISOCAL)',
+                  message: 'Duyệt và ký số đại diện Bên B (Lê Đắc Luật - Tổng Giám đốc)? Hợp đồng sẽ chuyển sang trạng thái Đã duyệt và sẵn sàng gửi khách hàng.',
+                  confirmText: 'Duyệt & Ký số ngay',
+                  confirmVariant: 'success',
+                })
               }
               type="button"
             >
-              Duyệt &amp; Ký số
+              Duyệt &amp; Ký số (CEO)
             </button>
           )}
 
@@ -266,15 +365,19 @@ function ContractDetailPage({ basePath }) {
             </button>
           )}
 
+          
+
           {contract.can_sign_customer && (
             <button
               className="button button-success"
               disabled={busy}
               onClick={() =>
-                runAction(
-                  customerSignContractApi,
-                  'Ký xác nhận hợp đồng với tư cách Bên A? Sau khi ký, hợp đồng không thể chỉnh sửa.',
-                )
+                runAction(customerSignContractApi, {
+                  title: 'Ký xác nhận hợp đồng (Bên A)',
+                  message: 'Ký xác nhận hợp đồng với tư cách Bên A? Sau khi ký, hợp đồng không thể chỉnh sửa.',
+                  confirmText: 'Ký xác nhận',
+                  confirmVariant: 'success',
+                })
               }
               type="button"
             >
@@ -286,7 +389,14 @@ function ContractDetailPage({ basePath }) {
             <button
               className="button button-primary"
               disabled={busy}
-              onClick={() => runAction(liquidateContractApi, 'Xác nhận thanh lý hợp đồng?')}
+              onClick={() =>
+                runAction(liquidateContractApi, {
+                  title: 'Thanh lý hợp đồng',
+                  message: 'Xác nhận thanh lý hợp đồng này? Hợp đồng sẽ chuyển sang trạng thái Hoàn tất / Thanh lý.',
+                  confirmText: 'Xác nhận thanh lý',
+                  confirmVariant: 'primary',
+                })
+              }
               type="button"
             >
               Thanh lý
@@ -303,10 +413,12 @@ function ContractDetailPage({ basePath }) {
                   : 'Không thể huỷ: hợp đồng đã được ký, đã huỷ hoặc đã thanh lý.'
               }
               onClick={() =>
-                runAction(
-                  cancelContractApi,
-                  'Huỷ hợp đồng này? Hợp đồng đã huỷ không thể khôi phục; hãy tạo hợp đồng mới nếu cần.',
-                )
+                runAction(cancelContractApi, {
+                  title: 'Xác nhận hủy hợp đồng',
+                  message: 'Huỷ hợp đồng này? Hợp đồng đã huỷ không thể khôi phục; hãy tạo hợp đồng mới nếu cần.',
+                  confirmText: 'Hủy hợp đồng',
+                  confirmVariant: 'danger',
+                })
               }
               type="button"
             >
@@ -315,6 +427,17 @@ function ContractDetailPage({ basePath }) {
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        busy={busy || sharing}
+        confirmText={confirmModal.confirmText}
+        confirmVariant={confirmModal.confirmVariant}
+        isOpen={confirmModal.isOpen}
+        message={confirmModal.message}
+        onCancel={closeConfirmModal}
+        onConfirm={confirmModal.onConfirm}
+        title={confirmModal.title}
+      />
 
       {rejectOpen && (
         <div className="ct-modal-backdrop ct-no-print">
@@ -372,6 +495,12 @@ function ContractDetailPage({ basePath }) {
       {contract.status === 'Rejected' && contract.rejection_reason ? (
         <div className="ct-error-banner">Lý do từ chối: {contract.rejection_reason}</div>
       ) : null}
+
+      {shareToast && (
+        <div style={{ background: '#ecfdf5', color: '#065f46', border: '1.5px solid #6ee7b7', padding: '12px 18px', borderRadius: '8px', margin: '0 0 16px', fontWeight: 600, fontSize: '0.9rem' }}>
+          ✔ {shareToast}
+        </div>
+      )}
 
       <article className="ct-document">
         <div className="ct-doc-top">
@@ -586,16 +715,13 @@ function ContractDetailPage({ basePath }) {
         <div className="ct-signature-grid">
           <div className="ct-signature-box">
             <strong>Đại diện Bên A</strong>
-            <small>(Ký, ghi rõ họ tên, đóng dấu)</small>
-            <div className={`ct-signature-space${customerSignature ? ' has-signature' : ''}`}>
-              {customerSignature ? (
-                <div className="ct-signature-stamp">
-                  <span className="ct-signature-script">{customerSignature.signer_name}</span>
-                  <span className="ct-signature-verified">Đã ký số</span>
-                  <small>{formatSignatureTime(customerSignature.signed_at)}</small>
-                  <small>{customerSignature.provider_transaction_id}</small>
-                </div>
-              ) : null}
+            <small>(Ký, ghi rõ họ tên, đóng dấu điện tử)</small>
+            <div style={{ display: 'flex', justifyContent: 'center', margin: '8px 0' }}>
+              <DigitalSignatureStamp
+                signature={customerSignature}
+                organization={contract.party_a.name}
+                type="customer"
+              />
             </div>
             <div className="ct-signature-name">
               {customerSignature?.signer_name || contract.party_a.representative || '........................................'}
@@ -604,16 +730,13 @@ function ContractDetailPage({ basePath }) {
           </div>
           <div className="ct-signature-box">
             <strong>Đại diện Bên B</strong>
-            <small>(Ký, ghi rõ họ tên, đóng dấu)</small>
-            <div className={`ct-signature-space${companySignature ? ' has-signature' : ''}`}>
-              {companySignature ? (
-                <div className="ct-signature-stamp">
-                  <span className="ct-signature-script">{companySignature.signer_name}</span>
-                  <span className="ct-signature-verified">Đã ký số</span>
-                  <small>{formatSignatureTime(companySignature.signed_at)}</small>
-                  <small>{companySignature.provider_transaction_id}</small>
-                </div>
-              ) : null}
+            <small>(Ký, ghi rõ họ tên, đóng dấu điện tử)</small>
+            <div style={{ display: 'flex', justifyContent: 'center', margin: '8px 0' }}>
+              <DigitalSignatureStamp
+                signature={companySignature}
+                organization={contract.party_b.name}
+                type="company"
+              />
             </div>
             <div className="ct-signature-name">
               {companySignature?.signer_name || contract.party_b.representative || '........................................'}

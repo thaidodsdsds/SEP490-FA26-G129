@@ -89,6 +89,32 @@ export const cancelServiceRequestApi = async (id, reason) => {
 };
 
 /**
+ * Gửi phiếu yêu cầu dịch vụ sang Trưởng phòng Kỹ thuật thẩm định
+ */
+export const submitForTechnicalAppraisalApi = async (id, note) => {
+  const response = await apiClient.post(`/service-requests/${id}/submit-technical-review`, { note });
+  return response.data?.data;
+};
+
+/**
+ * Lấy danh sách các phiếu yêu cầu cần thẩm định kỹ thuật (dành cho Head of Tech)
+ */
+export const getTechnicalAppraisalsApi = async (status) => {
+  const response = await apiClient.get('/service-requests/technical-appraisals', {
+    params: status ? { status } : undefined,
+  });
+  return response.data?.data ?? [];
+};
+
+/**
+ * Trưởng phòng Kỹ thuật thực hiện phê duyệt / từ chối thẩm định và gán quy trình, chuẩn
+ */
+export const submitTechnicalAppraisalApi = async (id, payload) => {
+  const response = await apiClient.post(`/service-requests/${id}/technical-appraisal`, payload);
+  return response.data?.data;
+};
+
+/**
  * Trích xuất thông báo lỗi dễ đọc từ phản hồi API
  */
 export const extractApiErrorMessage = (error, fallbackMessage = 'Đã xảy ra lỗi khi xử lý yêu cầu.') => {

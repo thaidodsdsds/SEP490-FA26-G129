@@ -6,6 +6,21 @@ const STATUS_CONFIG = {
     className: 'sr-status-pill sr-status-pill--new',
     icon: '●',
   },
+  PendingTechnicalReview: {
+    label: 'Chờ KT thẩm định',
+    className: 'sr-status-pill sr-status-pill--pending-tech',
+    icon: '⏳',
+  },
+  TechnicallyApproved: {
+    label: 'Đã thẩm định KT',
+    className: 'sr-status-pill sr-status-pill--approved-tech',
+    icon: '✓',
+  },
+  TechnicalRejected: {
+    label: 'KT từ chối',
+    className: 'sr-status-pill sr-status-pill--cancelled',
+    icon: '✕',
+  },
   Quoted: {
     label: 'Đã báo giá',
     className: 'sr-status-pill sr-status-pill--quoted',

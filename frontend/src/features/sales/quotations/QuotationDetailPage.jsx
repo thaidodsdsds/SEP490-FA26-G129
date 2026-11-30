@@ -10,6 +10,7 @@ import {
   rejectQuotationApi,
   sendDraftQuotationApi,
 } from '../../../services/quotation-service.js';
+import ConfirmModal from '../../../components/ui/ConfirmModal.jsx';
 import './quotation-detail.css';
 
 const formatDate = (dateString) => {
@@ -106,6 +107,7 @@ function QuotationDetailPage({ role = 'sales' }) {
   const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [confirmEmailOpen, setConfirmEmailOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -231,6 +233,47 @@ function QuotationDetailPage({ role = 'sales' }) {
       setActionError(extractApiErrorMessage(err, 'Không thể từ chối báo giá.'));
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const [sharing, setSharing] = useState(false);
+
+  const handleCopyShareLink = async () => {
+    setSharing(true);
+    try {
+      const res = await fetch(`/api/v1/public/staff/quotations/${quotation.id}/share-link`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Không thể lấy link chia sẻ.');
+      await navigator.clipboard.writeText(data.data.share_url);
+      showToast('Đã sao chép link báo giá trực tuyến gửi khách hàng (không cần đăng nhập)!');
+    } catch (err) {
+      alert(`Lỗi: ${err.message}`);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const handleSendEmail = () => {
+    setConfirmEmailOpen(true);
+  };
+
+  const handleConfirmSendEmail = async () => {
+    setConfirmEmailOpen(false);
+    setSharing(true);
+    try {
+      const res = await fetch(`/api/v1/public/staff/quotations/${quotation.id}/send-email`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Không thể gửi email.');
+      showToast(data.data?.message || 'Đã gửi email báo giá thành công!');
+    } catch (err) {
+      showToast(`Lỗi: ${err.message}`);
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -364,6 +407,10 @@ function QuotationDetailPage({ role = 'sales' }) {
               )}
             </>
           )}
+
+          
+
+          
 
           {isSales && quotation.status === 'Approved' && (
             <Link
@@ -1025,6 +1072,18 @@ function QuotationDetailPage({ role = 'sales' }) {
           </div>
         </div>
       )}
+
+      {/* Modal: Confirm Send Quotation Email */}
+      <ConfirmModal
+        busy={sharing}
+        confirmText="Gửi email ngay"
+        isOpen={confirmEmailOpen}
+        message={`Hệ thống sẽ gửi email thông báo báo giá kèm đường dẫn duyệt trực tuyến tới khách hàng ${quotation?.customer?.company_name || 'Khách hàng'}.`}
+        onCancel={() => setConfirmEmailOpen(false)}
+        onConfirm={handleConfirmSendEmail}
+        title="Xác nhận gửi email báo giá"
+        variant="primary"
+      />
     </div>
   );
 }
