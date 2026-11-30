@@ -11,17 +11,7 @@ const links = [
       { to: '/internal/admin/roles', label: 'Vai trò & quyền' },
     ],
   },
-  {
-    id: 'admin-records',
-    icon: '📑',
-    label: 'Hồ sơ & Dịch vụ',
-    children: [
-      { to: '/internal/admin/contracts', label: 'Hợp đồng' },
-      { to: '/internal/admin/certificates', label: 'Chứng nhận' },
-      { to: '/internal/admin/seals', label: 'Tem & thu hồi' },
-      { to: '/internal/admin/service-types', label: 'Danh mục dịch vụ', soon: true },
-    ],
-  },
+
   {
     id: 'admin-system',
     icon: '⚙️',

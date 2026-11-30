@@ -67,15 +67,22 @@ export function isStaffAccount(account) {
   return !isCustomerAccount(account);
 }
 
+export function isCeoAccount(account) {
+  if (!account) return false;
+  const role = normalizeRole(getAccountRole(account));
+  return role === 'ceo';
+}
+
 export function getRoleDashboardPath(account) {
   if (!account) return null;
 
   const role = normalizeRole(getAccountRole(account));
   if (role === 'customer' || account.customer_id != null) return '/internal/customer';
   if (role === 'admin' || role.includes('quantri')) return '/internal/admin';
+  if (role === 'ceo') return '/internal/sales/contracts';
   if (role === 'accountant' || role.includes('ketoan')) return '/internal/accountant';
   if (role === 'technician') return '/internal/technician';
-  if (role === 'ceo' || role === 'signatory') return '/internal/head-of-tech';
+  if (role === 'signatory') return '/internal/head-of-tech';
   if (role === 'sales' || role.includes('kinhdoanh') || role.includes('sales')) return '/internal/sales';
   if (
     role === 'warehouse'
