@@ -8,6 +8,7 @@ import {
   getSalesAssignmentsApi,
 } from '../../../services/customer-service.js';
 import { extractApiErrorMessage } from '../../../services/service-request-service.js';
+import CustomerFormModal from './CustomerFormModal.jsx';
 import './sales-customers.css';
 
 export default function HeadSalesCustomerAssignmentPage() {
@@ -35,6 +36,9 @@ export default function HeadSalesCustomerAssignmentPage() {
   const [selectedCustomerIds, setSelectedCustomerIds] = useState([]);
   const [bulkSalesId, setBulkSalesId] = useState('');
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
+
+  // Add customer modal state
+  const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
 
   const fetchAssignments = useCallback(async () => {
     setLoading(true);
@@ -172,7 +176,15 @@ export default function HeadSalesCustomerAssignmentPage() {
             >
               ↻ Làm mới dữ liệu
             </button>
-            <Link className="button button-primary" to="/internal/sales/quotation-approvals">
+            <button
+              className="button button-primary"
+              onClick={() => setIsAddCustomerOpen(true)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+              type="button"
+            >
+              <span>＋</span> Thêm khách hàng mới
+            </button>
+            <Link className="button button-secondary" to="/internal/sales/quotation-approvals">
               ✓ Duyệt báo giá chờ trình →
             </Link>
           </div>
@@ -643,6 +655,15 @@ export default function HeadSalesCustomerAssignmentPage() {
           </div>
         </div>
       )}
+      {/* Modal Thêm mới khách hàng & phân công Sales */}
+      <CustomerFormModal
+        isOpen={isAddCustomerOpen}
+        onClose={() => setIsAddCustomerOpen(false)}
+        onSuccess={(_created, msg) => {
+          setToast({ message: msg, tone: 'success' });
+          fetchAssignments();
+        }}
+      />
     </div>
   );
 }

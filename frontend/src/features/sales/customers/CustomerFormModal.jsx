@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { createCustomerApi, updateCustomerApi } from '../../../services/customer-service.js';
+import { useAppContext } from '../../../app/providers.jsx';
+import { isCeoAccount, isHeadSalesAccount } from '../../../app/role-routing.js';
+import {
+  assignCustomerToSalesApi,
+  createCustomerApi,
+  getSalesAssignmentsApi,
+  updateCustomerApi,
+} from '../../../services/customer-service.js';
 
 const COMMON_INDUSTRIES = [
   'Sản xuất & Chế tạo (Manufacturing)',
@@ -16,12 +23,23 @@ const COMMON_INDUSTRIES = [
 ];
 
 export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess }) {
+  const { session } = useAppContext() || {};
+  const userRole = session?.user?.role_name?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const canAssignSales =
+    isHeadSalesAccount(session?.user) ||
+    isCeoAccount(session?.user) ||
+    ['headsales', 'admin', 'ceo'].includes(userRole);
+
   const isEdit = Boolean(customer?.id);
 
   const [companyName, setCompanyName] = useState('');
   const [taxCode, setTaxCode] = useState('');
   const [industry, setIndustry] = useState(COMMON_INDUSTRIES[0]);
   const [address, setAddress] = useState('');
+
+  // Sales Staff Assignment (cho HeadSales / Admin / CEO)
+  const [salesStaffList, setSalesStaffList] = useState([]);
+  const [assignedSalesId, setAssignedSalesId] = useState('');
 
   // Initial contact person fields (for create mode)
   const [withContact, setWithContact] = useState(false);
@@ -36,17 +54,31 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
   useEffect(() => {
     if (isOpen) {
       setError('');
+      if (canAssignSales) {
+        getSalesAssignmentsApi()
+          .then((res) => {
+            setSalesStaffList(Array.isArray(res?.sales_staff) ? res.sales_staff : []);
+          })
+          .catch((err) => {
+            console.error('Không thể tải danh sách nhân viên Sales:', err);
+          });
+      }
+
       if (customer) {
         setCompanyName(customer.company_name || '');
         setTaxCode(customer.tax_code || '');
         setIndustry(customer.industry || COMMON_INDUSTRIES[0]);
         setAddress(customer.address || '');
+        setAssignedSalesId(
+          customer.assigned_sales_id ? String(customer.assigned_sales_id) : '',
+        );
         setWithContact(false);
       } else {
         setCompanyName('');
         setTaxCode('');
         setIndustry(COMMON_INDUSTRIES[0]);
         setAddress('');
+        setAssignedSalesId('');
         setWithContact(false);
         setContactName('');
         setContactEmail('');
@@ -54,7 +86,7 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
         setContactPassword('Isocal@123');
       }
     }
-  }, [isOpen, customer]);
+  }, [isOpen, customer, canAssignSales]);
 
   if (!isOpen) return null;
 
@@ -92,6 +124,17 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
           address: address.trim(),
         };
         const updated = await updateCustomerApi(customer.id, payload);
+        if (canAssignSales) {
+          const prevSalesId = customer.assigned_sales_id
+            ? String(customer.assigned_sales_id)
+            : '';
+          if (assignedSalesId !== prevSalesId) {
+            await assignCustomerToSalesApi(
+              customer.id,
+              assignedSalesId ? Number(assignedSalesId) : null,
+            );
+          }
+        }
         onSuccess?.(updated, 'Cập nhật thông tin khách hàng thành công!');
       } else {
         const payload = {
@@ -99,6 +142,9 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
           tax_code: taxCode.trim() || null,
           industry: industry.trim(),
           address: address.trim(),
+          ...(canAssignSales && assignedSalesId
+            ? { assigned_sales_id: Number(assignedSalesId) }
+            : {}),
           ...(withContact
             ? {
                 contact_person: {
@@ -213,6 +259,62 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
                 required
               />
             </div>
+
+            {/* Phân công nhân viên Sales phụ trách (Dành cho HeadSales / Admin / CEO) */}
+            {canAssignSales && (
+              <div
+                className="sales-cust-form-group"
+                style={{
+                  background: '#f0f9ff',
+                  border: '1.5px solid #bae6fd',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  marginTop: 6,
+                }}
+              >
+                <label
+                  className="sales-cust-form-label"
+                  style={{
+                    color: '#0369a1',
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    marginBottom: 6,
+                  }}
+                >
+                  <span>👤</span> Phân công nhân viên Sales phụ trách
+                </label>
+                <select
+                  className="sales-cust-form-select"
+                  style={{
+                    background: '#fff',
+                    borderColor: assignedSalesId ? '#0284c7' : '#cbd5e1',
+                    fontWeight: assignedSalesId ? 600 : 400,
+                  }}
+                  value={assignedSalesId}
+                  onChange={(e) => setAssignedSalesId(e.target.value)}
+                >
+                  <option value="">-- Chưa phân công (Để Trưởng phòng phân công sau) --</option>
+                  {salesStaffList.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      {s.full_name} ({s.code || s.email}) — Đang phụ trách {s.active_customers_count || 0} khách hàng
+                    </option>
+                  ))}
+                </select>
+                <small
+                  style={{
+                    color: '#0284c7',
+                    fontSize: '0.76rem',
+                    marginTop: 6,
+                    display: 'block',
+                    lineHeight: 1.4,
+                  }}
+                >
+                  ℹ️ Trưởng phòng Kinh doanh có thể chỉ định nhân viên Sales chăm sóc khách hàng này ngay tại đây, hoặc điều chuyển lại tại mục "Phân công khách cho Sales".
+                </small>
+              </div>
+            )}
 
             {/* Tạo kèm tài khoản (chỉ khi tạo mới) */}
             {!isEdit && (
