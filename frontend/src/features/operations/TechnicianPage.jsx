@@ -910,68 +910,7 @@ function TechnicianPage() {
             </button>
           )}
 
-          <button
-            className="small-action"
-            onClick={() => window.open('/mobile/technician', '_blank')}
-            style={{
-              background: '#0284c7',
-              color: '#ffffff',
-              border: 'none',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              borderRadius: '20px',
-            }}
-            title="Mở giao diện ứng dụng trên điện thoại di động"
-            type="button"
-          >
-            <span>📱</span> Mở App Di động ↗
-          </button>
-
-          <button
-            className="small-action"
-            onClick={() => setInstallGuideOpen(true)}
-            style={{
-              background: '#16a34a',
-              color: '#ffffff',
-              border: 'none',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 14px',
-              borderRadius: '20px',
-              cursor: 'pointer',
-            }}
-            title="Xem mã QR và hướng dẫn cài đặt lên điện thoại"
-            type="button"
-          >
-            <span>📥</span> Cài đặt lên điện thoại
-          </button>
-
-          <button
-            className="small-action"
-            onClick={() => setIsOscProcedureModalOpen(true)}
-            style={{
-              background: '#4f46e5',
-              color: '#ffffff',
-              border: 'none',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 14px',
-              borderRadius: '20px',
-              cursor: 'pointer',
-              boxShadow: '0 2px 6px rgba(79, 70, 229, 0.25)',
-            }}
-            title="Xem chi tiết Đặc tả Quy trình Kỹ thuật Hiệu chuẩn Máy hiện sóng (6 bước)"
-            type="button"
-          >
-            <span>🔬</span> Quy trình Máy hiện sóng (6 bước)
-          </button>
+          
         </div>
       </div>
 

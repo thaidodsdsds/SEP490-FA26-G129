@@ -10,6 +10,7 @@ import DashboardFetchNotice from '../../../components/ui/DashboardFetchNotice.js
 import { BarChart, ProgressBar } from '../../../components/ui/Charts.jsx';
 import useDashboardOverview from '../../../hooks/useDashboardOverview.js';
 import { formatCurrency, formatCurrencyShort, formatDate, formatDueHint } from '../../../utils/formatters.js';
+import CustomerFormModal from '../../sales/customers/CustomerFormModal.jsx';
 
 const requestColumns = [
   { key: 'id', label: 'Mã yêu cầu' },
@@ -56,6 +57,7 @@ const deviceCareColumns = [
 
 function SalesDashboardPage() {
   const [toast, setToast] = useState(null);
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const navigate = useNavigate();
   const { data, error, loading, reload } = useDashboardOverview();
   const {
@@ -193,14 +195,14 @@ function SalesDashboardPage() {
             </button>
             <button
               className="button button-secondary"
-              onClick={() => notify('Mở màn hình Thêm khách hàng pháp nhân mới (Customer + Account).')}
+              onClick={() => setIsCustomerModalOpen(true)}
               type="button"
             >
               + Khách hàng
             </button>
             <button
               className="button button-secondary"
-              onClick={() => notify('Mở biểu mẫu Soạn thảo Hợp đồng dài hạn (Contract)...')}
+              onClick={() => navigate('/internal/sales/contracts/new')}
               type="button"
             >
               + Soạn hợp đồng
@@ -377,6 +379,15 @@ function SalesDashboardPage() {
           ))}
         </ul>
       </SectionCard>
+
+      <CustomerFormModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        onSuccess={(_created, msg) => {
+          notify(msg, 'success');
+          reload();
+        }}
+      />
 
       <Toast onDismiss={() => setToast(null)} toast={toast} />
     </div>
