@@ -9,6 +9,8 @@ import Toast from '../../../components/ui/Toast.jsx';
 import DashboardFetchNotice from '../../../components/ui/DashboardFetchNotice.jsx';
 import { BarChart, ProgressBar } from '../../../components/ui/Charts.jsx';
 import useDashboardOverview from '../../../hooks/useDashboardOverview.js';
+import { useAppContext } from '../../../app/providers.jsx';
+import { isCeoAccount, isHeadSalesAccount } from '../../../app/role-routing.js';
 import { formatCurrency, formatCurrencyShort, formatDate, formatDueHint } from '../../../utils/formatters.js';
 import CustomerFormModal from '../../sales/customers/CustomerFormModal.jsx';
 
@@ -56,6 +58,12 @@ const deviceCareColumns = [
 ];
 
 function SalesDashboardPage() {
+  const { session } = useAppContext() || {};
+  const userRole = session?.user?.role_name?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const canCreateCustomer =
+    isHeadSalesAccount(session?.user) ||
+    isCeoAccount(session?.user) ||
+    ['headsales', 'headofsales', 'admin', 'ceo'].includes(userRole);
   const [toast, setToast] = useState(null);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const navigate = useNavigate();
@@ -193,13 +201,15 @@ function SalesDashboardPage() {
             >
               Xuất báo cáo
             </button>
-            <button
-              className="button button-secondary"
-              onClick={() => setIsCustomerModalOpen(true)}
-              type="button"
-            >
-              + Khách hàng
-            </button>
+            {canCreateCustomer && (
+              <button
+                className="button button-secondary"
+                onClick={() => setIsCustomerModalOpen(true)}
+                type="button"
+              >
+                + Khách hàng
+              </button>
+            )}
             <button
               className="button button-secondary"
               onClick={() => navigate('/internal/sales/contracts/new')}
@@ -218,11 +228,6 @@ function SalesDashboardPage() {
         )}
         description={`${salesProfile.department ?? 'Kinh doanh'} · Phụ trách ${salesProfile.assignedCustomers ?? 0} doanh nghiệp. Doanh số báo giá đã duyệt quý này: ${formatCurrencyShort(salesProfile.quarterAchieved)}.`}
         eyebrow="KHÔNG GIAN LÀM VIỆC KINH DOANH (SALES) · CRM & BÁO GIÁ"
-        meta={[
-          <span className="dash-meta-chip" key="agent">Nhân viên: {salesProfile.name} ({salesProfile.code})</span>,
-          <span className="dash-meta-chip" key="target">Báo giá đã duyệt: {formatCurrencyShort(salesProfile.quarterAchieved)}</span>,
-          <span className="dash-meta-chip" key="support">Đường dây hỗ trợ: {salesProfile.phone}</span>,
-        ]}
         title="Tổng quan kinh doanh & Báo giá"
       />
 
@@ -380,14 +385,16 @@ function SalesDashboardPage() {
         </ul>
       </SectionCard>
 
-      <CustomerFormModal
-        isOpen={isCustomerModalOpen}
-        onClose={() => setIsCustomerModalOpen(false)}
-        onSuccess={(_created, msg) => {
-          notify(msg, 'success');
-          reload();
-        }}
-      />
+      {canCreateCustomer && (
+        <CustomerFormModal
+          isOpen={isCustomerModalOpen}
+          onClose={() => setIsCustomerModalOpen(false)}
+          onSuccess={(_created, msg) => {
+            notify(msg, 'success');
+            reload();
+          }}
+        />
+      )}
 
       <Toast onDismiss={() => setToast(null)} toast={toast} />
     </div>

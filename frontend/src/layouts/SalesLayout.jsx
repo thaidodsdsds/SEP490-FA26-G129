@@ -16,11 +16,10 @@ function SalesLayout() {
       ? [
           {
             id: 'sales-admin',
-            icon: isCeo ? '⚖️' : '👑',
             label: isCeo ? 'Ban Giám đốc & Phê duyệt' : 'Quản trị & Phê duyệt',
             children: [
-              ...(isCeo ? [{ to: '/internal/sales/contracts', label: 'Duyệt & Ký số Hợp đồng (CEO)' }] : []),
-              { to: '/internal/sales/quotation-approvals', label: 'Duyệt báo giá (HeadSales)' },
+              ...(isCeo ? [{ to: '/internal/sales/contracts', label: 'Duyệt & Ký số Hợp đồng' }] : []),
+              { to: '/internal/sales/quotation-approvals', label: 'Duyệt báo giá' },
               { to: '/internal/sales/customer-assignments', label: 'Phân công khách cho Sales' },
             ],
           },
@@ -56,7 +55,7 @@ function SalesLayout() {
       children: [
         { to: '/internal/sales/service-requests', label: 'Đơn dịch vụ' },
         { to: '/internal/sales/service-requests/new', label: 'Tạo yêu cầu dịch vụ' },
-        { to: '/internal/sales/work-orders', label: 'Lệnh thực hiện (Work Orders)' },
+        { to: '/internal/sales/work-orders', label: 'Lệnh thực hiện' },
       ],
     },
 
@@ -65,7 +64,7 @@ function SalesLayout() {
       icon: '📑',
       label: 'Báo giá & Hợp đồng',
       children: [
-        { to: '/internal/sales/quotations', label: 'Lập báo giá (Quotations)' },
+        { to: '/internal/sales/quotations', label: 'Lập báo giá' },
         { to: '/internal/sales/contracts', label: 'Hợp đồng' },
       ],
     },

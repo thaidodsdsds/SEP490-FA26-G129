@@ -9,6 +9,7 @@ import Modal from '../../shared/Modal.jsx';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
 import ConfirmModal from '../../../../components/ui/ConfirmModal.jsx';
+import DocumentViewerModal from '../../../../components/ui/DocumentViewerModal.jsx';
 
 const MEASUREMENT_FIELDS = [
   { value: '', label: '-- Tất cả lĩnh vực --' },
@@ -37,6 +38,7 @@ function TechnicalAppraisalPage() {
   const [globalNote, setGlobalNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [viewerProcedure, setViewerProcedure] = useState(null);
 
   // Tải danh sách đơn thẩm định
   const fetchAppraisals = useCallback(async () => {
@@ -593,7 +595,14 @@ function TechnicalAppraisalPage() {
                         </div>
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          {dev.procedures.map((procItem, procIdx) => (
+                          {dev.procedures.map((procItem, procIdx) => {
+                            const selectedProc = procItem.procedure_id
+                              ? procedures.find((p) => String(p.id) === String(procItem.procedure_id))
+                              : null;
+                            const procDocs = Array.isArray(selectedProc?.reference_documents)
+                              ? selectedProc.reference_documents
+                              : [];
+                            return (
                             <div
                               key={procItem._key}
                               style={{
@@ -601,12 +610,19 @@ function TechnicalAppraisalPage() {
                                 border: '1px solid #e2e8f0',
                                 borderRadius: '6px',
                                 padding: '10px 12px',
-                                display: 'grid',
-                                gridTemplateColumns: 'minmax(150px, 175px) minmax(260px, 1.4fr) minmax(180px, 1fr) auto',
-                                gap: '10px',
-                                alignItems: 'center',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '8px',
                               }}
                             >
+                              <div
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: 'minmax(150px, 175px) minmax(260px, 1.4fr) minmax(180px, 1fr) auto',
+                                  gap: '10px',
+                                  alignItems: 'center',
+                                }}
+                              >
                               {/* 1. Lọc Lĩnh vực đo lường */}
                               <div>
                                 <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>
@@ -647,6 +663,9 @@ function TechnicalAppraisalPage() {
                                     .map((proc) => (
                                       <option key={proc.id} value={proc.id}>
                                         {proc.service_type?.name || 'Quy trình'} (v{proc.version}) - {proc.service_type?.standard_code || 'SOP'}
+                                        {Array.isArray(proc.reference_documents) && proc.reference_documents.length > 0
+                                          ? ` [📄 ${proc.reference_documents.length} tài liệu]`
+                                          : ''}
                                       </option>
                                     ))}
                                 </select>
@@ -690,8 +709,60 @@ function TechnicalAppraisalPage() {
                                   </button>
                                 )}
                               </div>
+                              </div>
+
+                              {/* Thanh xem tài liệu tham chiếu quy trình trực tiếp để thẩm định có căn cứ */}
+                              {selectedProc && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '10px',
+                                    flexWrap: 'wrap',
+                                    padding: '6px 10px',
+                                    borderRadius: '6px',
+                                    background: '#ffffff',
+                                    border: '1px solid #e2e8f0',
+                                    fontSize: '0.74rem',
+                                    color: '#475569',
+                                  }}
+                                >
+                                  <div>
+                                    <strong>{selectedProc.service_type?.standard_code || 'SOP'}</strong> · Phiên bản{' '}
+                                    <strong>{selectedProc.version}</strong>
+                                    {selectedProc.required_equipment?.description && (
+                                      <span> · Chuẩn yêu cầu: {selectedProc.required_equipment.description}</span>
+                                    )}
+                                  </div>
+                                  {procDocs.length > 0 ? (
+                                    <button
+                                      onClick={() => setViewerProcedure(selectedProc)}
+                                      style={{
+                                        background: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        border: '1px solid #bfdbfe',
+                                        borderRadius: '6px',
+                                        padding: '4px 10px',
+                                        fontSize: '0.74rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                      type="button"
+                                    >
+                                      📄 Xem trực tiếp tài liệu quy trình ({procDocs.length})
+                                    </button>
+                                  ) : (
+                                    <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>
+                                      Chưa gắn văn bản ĐLVN (có thể bổ sung tại mục Quy trình đo)
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -783,6 +854,23 @@ function TechnicalAppraisalPage() {
         onConfirm={handleConfirmReject}
         title="Xác nhận từ chối thẩm định kỹ thuật"
         variant="danger"
+      />
+
+      {/* Modal: Xem trực tiếp tài liệu Quy trình đo (ĐLVN / SOP) */}
+      <DocumentViewerModal
+        documents={viewerProcedure?.reference_documents || []}
+        isOpen={Boolean(viewerProcedure)}
+        onClose={() => setViewerProcedure(null)}
+        subtitle={
+          viewerProcedure
+            ? `Mã tiêu chuẩn: ${viewerProcedure.service_type?.standard_code || 'SOP'} · Phiên bản ${viewerProcedure.version}`
+            : ''
+        }
+        title={
+          viewerProcedure
+            ? `Tài liệu quy trình: ${viewerProcedure.service_type?.name || 'Quy trình đo'}`
+            : 'Tài liệu quy trình'
+        }
       />
     </ReviewerPageShell>
   );

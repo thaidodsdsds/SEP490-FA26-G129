@@ -65,7 +65,6 @@ import ProtectedRoute from '../components/auth/ProtectedRoute.jsx';
 // Auth pages
 import { CustomerLoginPage } from '../features/auth/CustomerLoginPage.jsx';
 import { StaffLoginPage } from '../features/auth/StaffLoginPage.jsx';
-import { RegisterPage } from '../features/auth/RegisterPage.jsx';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.jsx';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.jsx';
 import SealVerificationPage from '../features/public/SealVerificationPage.jsx';
@@ -81,7 +80,7 @@ const publicRoutes = [
   // Standalone auth pages — no wrapping layout, each manages its own shell
   { path: '/login', element: <CustomerLoginPage /> },
   { path: '/staff-login', element: <StaffLoginPage /> },
-  { path: '/register', element: <RegisterPage /> },
+  { path: '/register', element: <Navigate to="/login" replace /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
   // Standalone Mobile PWA routes for Technician Offline App

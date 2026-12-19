@@ -17,6 +17,7 @@ import {
   TechnicianSignedDetailsCard,
 } from './TechnicianDigitalSignatureModal.jsx';
 import TechnicianInspectionConsentBox from './TechnicianInspectionConsentBox.jsx';
+import DocumentViewerModal from '../../components/ui/DocumentViewerModal.jsx';
 import axios from 'axios';
 import { openSealPdfApi } from '../../services/seal-service.js';
 import './operations.css';
@@ -196,6 +197,12 @@ function TechnicianPage() {
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [isOscProcedureModalOpen, setIsOscProcedureModalOpen] = useState(false);
+  const [docViewer, setDocViewer] = useState({
+    open: false,
+    title: '',
+    subtitle: '',
+    documents: [],
+  });
 
   // Reload user-scoped cache when logged-in user changes
   useEffect(() => {
@@ -255,6 +262,9 @@ function TechnicianPage() {
                   assignment_id: rt.assignment_id,
                   service_type_id: rt.service_type_id,
                   procedure_id: rt.procedure_id,
+                  procedure_documents: rt.procedure_documents || local.procedure_documents || [],
+                  master_standard_documents:
+                    rt.master_standard_documents || local.master_standard_documents || [],
                   steps: (local.steps?.length ? local.steps : rt.steps || []).map((ls, idx) => ({
                     ...(rt.steps?.[idx] || {}),
                     ...ls,
@@ -1633,6 +1643,64 @@ function TechnicianPage() {
                             ⚙ Chuẩn đối chứng được gán: <strong>{selectedTask.master_standard}</strong>
                           </span>
                         )}
+                        {((Array.isArray(selectedTask.procedure_documents) && selectedTask.procedure_documents.length > 0) ||
+                          (Array.isArray(selectedTask.master_standard_documents) &&
+                            selectedTask.master_standard_documents.length > 0)) && (
+                          <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                            {Array.isArray(selectedTask.procedure_documents) &&
+                              selectedTask.procedure_documents.length > 0 && (
+                                <button
+                                  onClick={() =>
+                                    setDocViewer({
+                                      open: true,
+                                      title: `Tài liệu quy trình: ${selectedTask.procedure || selectedTask.service}`,
+                                      subtitle: `Dịch vụ: ${selectedTask.service}`,
+                                      documents: selectedTask.procedure_documents,
+                                    })
+                                  }
+                                  style={{
+                                    background: '#eff6ff',
+                                    color: '#1d4ed8',
+                                    border: '1px solid #bfdbfe',
+                                    borderRadius: '7px',
+                                    padding: '4px 10px',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                  type="button"
+                                >
+                                  📄 Xem trực tiếp tài liệu Quy trình ({selectedTask.procedure_documents.length})
+                                </button>
+                              )}
+                            {Array.isArray(selectedTask.master_standard_documents) &&
+                              selectedTask.master_standard_documents.length > 0 && (
+                                <button
+                                  onClick={() =>
+                                    setDocViewer({
+                                      open: true,
+                                      title: `Tài liệu chuẩn đối chứng: ${selectedTask.master_standard}`,
+                                      subtitle: 'Hồ sơ kỹ thuật & chứng nhận chuẩn phòng Lab',
+                                      documents: selectedTask.master_standard_documents,
+                                    })
+                                  }
+                                  style={{
+                                    background: '#f0fdf4',
+                                    color: '#15803d',
+                                    border: '1px solid #bbf7d0',
+                                    borderRadius: '7px',
+                                    padding: '4px 10px',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                  type="button"
+                                >
+                                  📑 Xem trực tiếp tài liệu Chuẩn đối chứng ({selectedTask.master_standard_documents.length})
+                                </button>
+                              )}
+                          </div>
+                        )}
                         {Array.isArray(selectedTask.required_equipment) && selectedTask.required_equipment.length > 0 && (
                           <div style={{ marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                             {selectedTask.required_equipment.map((eq, i) => (
@@ -2628,6 +2696,15 @@ function TechnicianPage() {
         isOpen={isOscProcedureModalOpen}
         onApplyToWorkbench={handleApplyOscilloscopeTask}
         onClose={() => setIsOscProcedureModalOpen(false)}
+      />
+
+      {/* Modal xem trực tiếp tài liệu kỹ thuật Quy trình / Chuẩn đối chứng */}
+      <DocumentViewerModal
+        documents={docViewer.documents}
+        isOpen={docViewer.open}
+        onClose={() => setDocViewer((prev) => ({ ...prev, open: false }))}
+        subtitle={docViewer.subtitle}
+        title={docViewer.title}
       />
     </div>
   );

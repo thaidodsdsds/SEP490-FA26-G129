@@ -15,14 +15,51 @@ export interface ProcedureFilter {
   search?: string;
 }
 
+export interface ReferenceDocumentItem {
+  id: string;
+  title: string;
+  file_name?: string;
+  url?: string;
+  mime_type?: string;
+  content?: string;
+  public_id?: string;
+  uploaded_at: string;
+}
+
 export interface CreateProcedureInput {
   service_type_id: number;
   version: string;
   environment_requirement?: Record<string, unknown> | null;
   required_equipment?: Record<string, unknown> | null;
+  reference_documents?: ReferenceDocumentItem[];
   effective_from?: string | null;
   status?: string;
 }
+
+const sanitizeReferenceDocuments = (docs?: unknown): ReferenceDocumentItem[] => {
+  if (!Array.isArray(docs)) return [];
+  return docs
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+    .map((d, idx) => ({
+      id: typeof d.id === 'string' && d.id.trim() ? d.id.trim() : `doc_${Date.now()}_${idx}`,
+      title:
+        typeof d.title === 'string' && d.title.trim()
+          ? d.title.trim()
+          : typeof d.file_name === 'string' && d.file_name.trim()
+            ? d.file_name.trim()
+            : 'Tài liệu kỹ thuật',
+      file_name: typeof d.file_name === 'string' ? d.file_name.trim() : undefined,
+      url: typeof d.url === 'string' ? d.url.trim() : undefined,
+      mime_type: typeof d.mime_type === 'string' ? d.mime_type.trim() : undefined,
+      content: typeof d.content === 'string' ? d.content : undefined,
+      public_id: typeof d.public_id === 'string' ? d.public_id.trim() : undefined,
+      uploaded_at:
+        typeof d.uploaded_at === 'string' && d.uploaded_at.trim()
+          ? d.uploaded_at
+          : new Date().toISOString(),
+    }))
+    .filter((d) => Boolean(d.url || (d.content && d.content.trim())));
+};
 
 export interface CreateStepInput {
   step_no: number;
@@ -129,6 +166,7 @@ export const createProcedure = async (input: CreateProcedureInput) => {
     version: input.version.trim(),
     environment_requirement: input.environment_requirement || null,
     required_equipment: input.required_equipment || null,
+    reference_documents: sanitizeReferenceDocuments(input.reference_documents),
     effective_from: input.effective_from || null,
     status: 'Draft',
   });
@@ -169,10 +207,29 @@ export const updateProcedure = async (
     procedure.environment_requirement = input.environment_requirement;
   if (input.required_equipment !== undefined)
     procedure.required_equipment = input.required_equipment;
+  if (input.reference_documents !== undefined)
+    procedure.reference_documents = sanitizeReferenceDocuments(input.reference_documents);
   if (input.effective_from !== undefined)
     procedure.effective_from = input.effective_from;
 
   return await repo.save(procedure);
+};
+
+/**
+ * Cập nhật tài liệu văn bản tham chiếu đính kèm (ĐLVN, SOP, hướng dẫn kỹ thuật)
+ * Cho phép bổ sung/chỉnh sửa ngay cả trên quy trình đang Active mà không làm thay đổi cấu trúc bước đo.
+ */
+export const updateProcedureDocuments = async (id: number, referenceDocuments: unknown) => {
+  const repo = dataSource.getRepository(CalibrationProcedure);
+  const procedure = await repo.findOne({ where: { id } });
+
+  if (!procedure) {
+    throw new AppError('Procedure not found.', 404, ERROR_CODES.NOT_FOUND);
+  }
+
+  procedure.reference_documents = sanitizeReferenceDocuments(referenceDocuments);
+  await repo.save(procedure);
+  return getProcedureById(id);
 };
 
 /**
@@ -245,6 +302,7 @@ export const cloneProcedure = async (id: number, nextVersion?: string) => {
     version: versionToUse,
     environment_requirement: original.environment_requirement,
     required_equipment: original.required_equipment,
+    reference_documents: Array.isArray(original.reference_documents) ? original.reference_documents : [],
     effective_from: null,
     status: 'Draft',
   });

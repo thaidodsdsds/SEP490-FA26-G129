@@ -27,6 +27,9 @@ export interface CustomerSummary {
   tax_code?: string | null;
   address?: string;
   industry?: string;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
   assigned_sales_id?: number | null;
   assigned_sales_name?: string | null;
   assigned_sales_email?: string | null;
@@ -38,6 +41,9 @@ export interface CustomerDetailed {
   tax_code: string | null;
   address: string;
   industry: string;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
   assigned_sales_id?: number | null;
   assigned_sales_name?: string | null;
   assigned_sales_email?: string | null;
@@ -81,6 +87,9 @@ export interface CreateCustomerInput {
   tax_code?: string | null;
   address: string;
   industry: string;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
   assigned_sales_id?: number | null;
   assigned_by?: number | null;
   contact_person?: {
@@ -96,6 +105,10 @@ export interface UpdateCustomerInput {
   tax_code?: string | null;
   address: string;
   industry: string;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  allow_update_contact_email?: boolean;
 }
 
 export interface CreateCustomerAccountInput {
@@ -140,6 +153,9 @@ export const listCustomers = async (
     tax_code: c.tax_code,
     address: c.address,
     industry: c.industry,
+    contact_name: c.contact_name ?? null,
+    contact_email: c.contact_email ?? null,
+    contact_phone: c.contact_phone ?? null,
     assigned_sales_id: c.assigned_sales_id ?? null,
     assigned_sales_name: c.assigned_sales?.full_name ?? null,
     assigned_sales_email: c.assigned_sales?.email ?? null,
@@ -176,7 +192,7 @@ export const listCustomersDetailed = async (options: {
   if (options.search && options.search.trim()) {
     const s = `%${options.search.trim().toLowerCase()}%`;
     query.andWhere(
-      '(LOWER(customer.company_name) LIKE :s OR LOWER(COALESCE(customer.tax_code, \'\')) LIKE :s OR LOWER(customer.address) LIKE :s)',
+      '(LOWER(customer.company_name) LIKE :s OR LOWER(COALESCE(customer.tax_code, \'\')) LIKE :s OR LOWER(customer.address) LIKE :s OR LOWER(COALESCE(customer.contact_name, \'\')) LIKE :s OR LOWER(COALESCE(customer.contact_email, \'\')) LIKE :s)',
       { s },
     );
   }
@@ -248,6 +264,9 @@ export const listCustomersDetailed = async (options: {
     tax_code: item.tax_code,
     address: item.address,
     industry: item.industry,
+    contact_name: item.contact_name ?? null,
+    contact_email: item.contact_email ?? null,
+    contact_phone: item.contact_phone ?? null,
     assigned_sales_id: item.assigned_sales_id ?? null,
     assigned_sales_name: item.assigned_sales?.full_name ?? null,
     assigned_sales_email: item.assigned_sales?.email ?? null,
@@ -363,10 +382,24 @@ export const createCustomer = async (input: CreateCustomerInput) => {
   const address = input.address?.trim();
   const industry = input.industry?.trim();
   const taxCode = input.tax_code?.trim() || null;
+  const contactName =
+    input.contact_name?.trim() || input.contact_person?.full_name?.trim() || null;
+  const contactEmail =
+    (input.contact_email?.trim() || input.contact_person?.email?.trim() || '').toLowerCase() || null;
+  const contactPhone =
+    input.contact_phone?.trim() || input.contact_person?.phone?.trim() || null;
 
   if (!companyName || !address || !industry) {
     throw new AppError(
       'Tên doanh nghiệp, địa chỉ và lĩnh vực kinh doanh là bắt buộc.',
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
+  }
+
+  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+    throw new AppError(
+      'Địa chỉ email liên hệ của khách hàng không hợp lệ.',
       400,
       ERROR_CODES.BAD_REQUEST,
     );
@@ -381,20 +414,6 @@ export const createCustomer = async (input: CreateCustomerInput) => {
     if (existingTaxCode) {
       throw new AppError(
         'Mã số thuế này đã được đăng ký bởi doanh nghiệp khác.',
-        409,
-        ERROR_CODES.CONFLICT,
-      );
-    }
-  }
-
-  if (input.contact_person?.email) {
-    const normalizedEmail = input.contact_person.email.trim().toLowerCase();
-    const existingAccount = await dataSource.getRepository(Account).findOne({
-      where: { email: normalizedEmail },
-    });
-    if (existingAccount) {
-      throw new AppError(
-        'Địa chỉ email người liên hệ đã tồn tại trong hệ thống.',
         409,
         ERROR_CODES.CONFLICT,
       );
@@ -416,30 +435,14 @@ export const createCustomer = async (input: CreateCustomerInput) => {
       tax_code: taxCode,
       address,
       industry,
+      contact_name: contactName,
+      contact_email: contactEmail,
+      contact_phone: contactPhone,
       assigned_sales_id: assignedSalesId,
       assigned_by: assignedSalesId ? assignedBy : null,
       assigned_at: assignedSalesId ? new Date() : null,
     });
     const savedCustomer = await manager.save(newCustomer);
-
-    if (input.contact_person?.full_name?.trim() && input.contact_person?.email?.trim()) {
-      const customerRole = await manager.findOne(Role, { where: { name: 'Customer' } });
-      if (customerRole) {
-        const rawPassword = input.contact_person.password || 'Isocal@123';
-        const passwordHash = await bcrypt.hash(rawPassword, 10);
-        const newAccount = manager.create(Account, {
-          customer_id: savedCustomer.id,
-          role_id: customerRole.id,
-          full_name: input.contact_person.full_name.trim(),
-          email: input.contact_person.email.trim().toLowerCase(),
-          phone: input.contact_person.phone?.trim() || null,
-          password_hash: passwordHash,
-          is_2fa_enabled: false,
-          failed_login_attempts: 0,
-        });
-        await manager.save(newAccount);
-      }
-    }
 
     return savedCustomer;
   });
@@ -460,6 +463,19 @@ export const updateCustomer = async (
   if (!companyName || !address || !industry) {
     throw new AppError(
       'Tên doanh nghiệp, địa chỉ và lĩnh vực kinh doanh là bắt buộc.',
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
+  }
+
+  const normalizedContactEmail =
+    input.contact_email !== undefined
+      ? input.contact_email?.trim().toLowerCase() || null
+      : undefined;
+
+  if (normalizedContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedContactEmail)) {
+    throw new AppError(
+      'Địa chỉ email liên hệ của khách hàng không hợp lệ.',
       400,
       ERROR_CODES.BAD_REQUEST,
     );
@@ -491,6 +507,26 @@ export const updateCustomer = async (
   existingCustomer.address = address;
   existingCustomer.industry = industry;
   existingCustomer.tax_code = taxCode;
+  if (input.contact_name !== undefined) {
+    existingCustomer.contact_name = input.contact_name?.trim() || null;
+  }
+  if (normalizedContactEmail !== undefined) {
+    const currentEmail = existingCustomer.contact_email?.trim().toLowerCase() || null;
+    const isChangingEmail = normalizedContactEmail !== currentEmail;
+    if (isChangingEmail && input.allow_update_contact_email === false) {
+      throw new AppError(
+        'Chỉ Trưởng phòng Kinh doanh (Head of Sales) mới có quyền nhập hoặc thay đổi email nhận tài liệu của khách hàng.',
+        403,
+        ERROR_CODES.FORBIDDEN,
+      );
+    }
+    if (input.allow_update_contact_email !== false) {
+      existingCustomer.contact_email = normalizedContactEmail;
+    }
+  }
+  if (input.contact_phone !== undefined) {
+    existingCustomer.contact_phone = input.contact_phone?.trim() || null;
+  }
 
   return customerRepo.save(existingCustomer);
 };
@@ -743,6 +779,9 @@ export const getSalesCustomerAssignments = async () => {
     tax_code: c.tax_code,
     address: c.address,
     industry: c.industry,
+    contact_name: c.contact_name ?? null,
+    contact_email: c.contact_email ?? null,
+    contact_phone: c.contact_phone ?? null,
     assigned_sales_id: c.assigned_sales_id ?? null,
     assigned_sales_name: c.assigned_sales?.full_name ?? null,
     assigned_sales_email: c.assigned_sales?.email ?? null,

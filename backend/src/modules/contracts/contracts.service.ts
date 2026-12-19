@@ -13,6 +13,7 @@ import {
 import { formatQuotationCode } from '../quotations/quotations.service.js';
 import { createPublicToken } from '../public/public-token.service.js';
 import { sendContractForSigningEmail } from '../../common/emailService.js';
+import { resolveCustomerEmail } from '../../common/customerEmail.js';
 import env from '../../config/env.js';
 import {
   COMPANY_SIGNATURE_PURPOSE,
@@ -1148,7 +1149,7 @@ export const approveContract = async (
 export const triggerContractEmailSafely = async (contractId: number): Promise<void> => {
   try {
     const contract = await findContractOrFail(contractId);
-    const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
+    const targetEmail = await resolveCustomerEmail(contract.customer_id);
     const token = createPublicToken('contract', contract.id, contract.customer_id);
     const signUrl = `${env.frontendUrl}/public/contracts/${token}`;
 

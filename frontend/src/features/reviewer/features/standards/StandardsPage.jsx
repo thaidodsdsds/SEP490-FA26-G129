@@ -7,6 +7,7 @@ import {
 import DataTable from '../../shared/DataTable.jsx';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
+import DocumentViewerModal from '../../../../components/ui/DocumentViewerModal.jsx';
 import StandardModal from './StandardModal.jsx';
 
 function StandardsPage() {
@@ -19,6 +20,7 @@ function StandardsPage() {
   const [feedbackType, setFeedbackType] = useState('success');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStandard, setEditingStandard] = useState(null);
+  const [viewerStandard, setViewerStandard] = useState(null);
 
   const fetchStandards = useCallback(async () => {
     setLoading(true);
@@ -210,6 +212,34 @@ function StandardsPage() {
                 },
               },
               {
+                key: 'documents',
+                label: 'Tài liệu',
+                render: (row) => {
+                  const docs = Array.isArray(row.reference_documents) ? row.reference_documents : [];
+                  if (docs.length === 0) {
+                    return <span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Chưa gắn</span>;
+                  }
+                  return (
+                    <button
+                      onClick={() => setViewerStandard(row)}
+                      style={{
+                        background: '#eff6ff',
+                        color: '#1d4ed8',
+                        border: '1px solid #bfdbfe',
+                        borderRadius: '6px',
+                        padding: '4px 9px',
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                      type="button"
+                    >
+                      📄 Xem ({docs.length})
+                    </button>
+                  );
+                },
+              },
+              {
                 key: 'action',
                 label: 'Thao tác',
                 render: (row) => (
@@ -245,6 +275,18 @@ function StandardsPage() {
           onSave={handleSaveStandard}
         />
       )}
+
+      <DocumentViewerModal
+        documents={viewerStandard?.reference_documents || []}
+        isOpen={Boolean(viewerStandard)}
+        onClose={() => setViewerStandard(null)}
+        subtitle={
+          viewerStandard
+            ? `SN: ${viewerStandard.serial_number} · Cấp chính xác: ${viewerStandard.accuracy_class || '—'}`
+            : ''
+        }
+        title={viewerStandard ? `Tài liệu chuẩn: ${viewerStandard.name}` : 'Tài liệu chuẩn'}
+      />
     </ReviewerPageShell>
   );
 }

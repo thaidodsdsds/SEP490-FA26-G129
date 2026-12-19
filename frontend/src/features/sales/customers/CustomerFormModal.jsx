@@ -28,7 +28,8 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
   const canAssignSales =
     isHeadSalesAccount(session?.user) ||
     isCeoAccount(session?.user) ||
-    ['headsales', 'admin', 'ceo'].includes(userRole);
+    ['headsales', 'headofsales', 'admin', 'ceo'].includes(userRole);
+  const canEditContactEmail = canAssignSales;
 
   const isEdit = Boolean(customer?.id);
 
@@ -41,12 +42,10 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
   const [salesStaffList, setSalesStaffList] = useState([]);
   const [assignedSalesId, setAssignedSalesId] = useState('');
 
-  // Initial contact person fields (for create mode)
-  const [withContact, setWithContact] = useState(false);
+  // Thông tin liên hệ & email nhận tài liệu (khách hàng không cần tài khoản đăng nhập)
   const [contactName, setContactName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [contactPassword, setContactPassword] = useState('Isocal@123');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -72,18 +71,18 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
         setAssignedSalesId(
           customer.assigned_sales_id ? String(customer.assigned_sales_id) : '',
         );
-        setWithContact(false);
+        setContactName(customer.contact_name || '');
+        setContactEmail(customer.contact_email || '');
+        setContactPhone(customer.contact_phone || '');
       } else {
         setCompanyName('');
         setTaxCode('');
         setIndustry(COMMON_INDUSTRIES[0]);
         setAddress('');
         setAssignedSalesId('');
-        setWithContact(false);
         setContactName('');
         setContactEmail('');
         setContactPhone('');
-        setContactPassword('Isocal@123');
       }
     }
   }, [isOpen, customer, canAssignSales]);
@@ -106,10 +105,13 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
       setError('Vui lòng chọn hoặc nhập lĩnh vực hoạt động.');
       return;
     }
-
-    if (!isEdit && withContact) {
-      if (!contactName.trim() || !contactEmail.trim()) {
-        setError('Vui lòng điền họ tên và email người liên hệ.');
+    if (canEditContactEmail) {
+      if (!isEdit && !contactEmail.trim()) {
+        setError('Vui lòng nhập email nhận báo giá, hợp đồng và chứng nhận cho khách hàng.');
+        return;
+      }
+      if (contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())) {
+        setError('Địa chỉ email liên hệ không hợp lệ.');
         return;
       }
     }
@@ -122,6 +124,11 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
           tax_code: taxCode.trim() || null,
           industry: industry.trim(),
           address: address.trim(),
+          contact_name: contactName.trim() || null,
+          contact_phone: contactPhone.trim() || null,
+          ...(canEditContactEmail
+            ? { contact_email: contactEmail.trim().toLowerCase() || null }
+            : {}),
         };
         const updated = await updateCustomerApi(customer.id, payload);
         if (canAssignSales) {
@@ -142,18 +149,13 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
           tax_code: taxCode.trim() || null,
           industry: industry.trim(),
           address: address.trim(),
+          contact_name: contactName.trim() || null,
+          contact_phone: contactPhone.trim() || null,
+          ...(canEditContactEmail
+            ? { contact_email: contactEmail.trim().toLowerCase() || null }
+            : {}),
           ...(canAssignSales && assignedSalesId
             ? { assigned_sales_id: Number(assignedSalesId) }
-            : {}),
-          ...(withContact
-            ? {
-                contact_person: {
-                  full_name: contactName.trim(),
-                  email: contactEmail.trim(),
-                  phone: contactPhone.trim() || null,
-                  password: contactPassword.trim() || 'Isocal@123',
-                },
-              }
             : {}),
         };
         const created = await createCustomerApi(payload);
@@ -221,7 +223,6 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
                 <input
                   type="text"
                   className="sales-cust-form-input"
-                  placeholder="VD: 0312345678"
                   value={taxCode}
                   onChange={(e) => setTaxCode(e.target.value)}
                 />
@@ -295,116 +296,104 @@ export default function CustomerFormModal({ isOpen, customer, onClose, onSuccess
                   value={assignedSalesId}
                   onChange={(e) => setAssignedSalesId(e.target.value)}
                 >
-                  <option value="">-- Chưa phân công (Để Trưởng phòng phân công sau) --</option>
+                  <option value="">-- Chưa phân công --</option>
                   {salesStaffList.map((s) => (
                     <option key={s.id} value={String(s.id)}>
-                      {s.full_name} ({s.code || s.email}) — Đang phụ trách {s.active_customers_count || 0} khách hàng
+                      {s.full_name} ({s.code || s.email}) — Đang phụ trách {s.assigned_customers_count ?? s.active_customers_count ?? 0} khách hàng
                     </option>
                   ))}
                 </select>
-                <small
-                  style={{
-                    color: '#0284c7',
-                    fontSize: '0.76rem',
-                    marginTop: 6,
-                    display: 'block',
-                    lineHeight: 1.4,
-                  }}
-                >
-                  ℹ️ Trưởng phòng Kinh doanh có thể chỉ định nhân viên Sales chăm sóc khách hàng này ngay tại đây, hoặc điều chuyển lại tại mục "Phân công khách cho Sales".
-                </small>
+               
               </div>
             )}
 
-            {/* Tạo kèm tài khoản (chỉ khi tạo mới) */}
-            {!isEdit && (
-              <div style={{ marginTop: 8 }}>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    cursor: 'pointer',
-                    fontSize: '0.86rem',
-                    fontWeight: 650,
-                    color: '#1a4ea6',
-                  }}
-                >
+            {/* Thông tin liên hệ & Email nhận tài liệu (Khách hàng truy cập 100% qua Email Link) */}
+            <div
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: 10,
+                padding: 16,
+                marginTop: 8,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#1a4ea6' }}>
+                ✉ Thông tin người đại diện &amp; Email nhận tài liệu
+              </div>
+
+              <div className="sales-cust-grid-2">
+                <div className="sales-cust-form-group">
+                  <label className="sales-cust-form-label">Họ và tên người liên hệ</label>
                   <input
-                    type="checkbox"
-                    checked={withContact}
-                    onChange={(e) => setWithContact(e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: '#1a4ea6' }}
+                    type="text"
+                    className="sales-cust-form-input"
+                    placeholder="VD: Nguyễn Văn A"
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
                   />
-                  Tạo tài khoản đăng nhập ban đầu cho khách hàng
-                </label>
-
-                {withContact && (
-                  <div
-                    style={{
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: 10,
-                      padding: 16,
-                      marginTop: 12,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 12,
+                </div>
+                <div className="sales-cust-form-group">
+                  <label className="sales-cust-form-label">
+                    {!canEditContactEmail && <span style={{ marginRight: 4 }}>🔒</span>}
+                    Email nhận báo giá / hợp đồng / chứng nhận{' '}
+                    {canEditContactEmail && !isEdit && <span className="required">*</span>}
+                  </label>
+                  <input
+                    type="email"
+                    className="sales-cust-form-input"
+                    placeholder={
+                      canEditContactEmail
+                        ? 'VD: contact@doanhnghiep.vn'
+                        : isEdit
+                          ? 'Chưa được Trưởng phòng Kinh doanh thiết lập'
+                          : 'Chỉ Trưởng phòng Kinh doanh (Head of Sales) được nhập'
+                    }
+                    value={contactEmail}
+                    onChange={(e) => {
+                      if (canEditContactEmail) setContactEmail(e.target.value);
                     }}
-                  >
-                    <div className="sales-cust-grid-2">
-                      <div className="sales-cust-form-group">
-                        <label className="sales-cust-form-label">
-                          Họ và tên người đại diện <span className="required">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          className="sales-cust-form-input"
-                          placeholder="VD: Nguyễn Văn A"
-                          value={contactName}
-                          onChange={(e) => setContactName(e.target.value)}
-                        />
-                      </div>
-                      <div className="sales-cust-form-group">
-                        <label className="sales-cust-form-label">
-                          Email đăng nhập <span className="required">*</span>
-                        </label>
-                        <input
-                          type="email"
-                          className="sales-cust-form-input"
-                          placeholder="VD: contact@doanhnghiep.vn"
-                          value={contactEmail}
-                          onChange={(e) => setContactEmail(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="sales-cust-grid-2">
-                      <div className="sales-cust-form-group">
-                        <label className="sales-cust-form-label">Số điện thoại</label>
-                        <input
-                          type="text"
-                          className="sales-cust-form-input"
-                          placeholder="VD: 0912345678"
-                          value={contactPhone}
-                          onChange={(e) => setContactPhone(e.target.value)}
-                        />
-                      </div>
-                      <div className="sales-cust-form-group">
-                        <label className="sales-cust-form-label">Mật khẩu khởi tạo</label>
-                        <input
-                          type="text"
-                          className="sales-cust-form-input"
-                          placeholder="Mặc định: Isocal@123"
-                          value={contactPassword}
-                          onChange={(e) => setContactPassword(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
+                    disabled={!canEditContactEmail}
+                    readOnly={!canEditContactEmail}
+                    required={canEditContactEmail && !isEdit}
+                    style={
+                      !canEditContactEmail
+                        ? {
+                            background: '#f1f5f9',
+                            color: '#64748b',
+                            cursor: 'not-allowed',
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
               </div>
-            )}
+
+              <div className="sales-cust-form-group">
+                <label className="sales-cust-form-label">Số điện thoại liên hệ</label>
+                <input
+                  type="text"
+                  className="sales-cust-form-input"
+                  placeholder="VD: 0912345678"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                />
+              </div>
+
+              <small
+                style={{
+                  color: canEditContactEmail ? '#475569' : '#b45309',
+                  fontSize: '0.76rem',
+                  lineHeight: 1.45,
+                }}
+              >
+                {canEditContactEmail
+                  ? 'ℹ️ Khách hàng không cần tài khoản đăng nhập. Mọi đường dẫn duyệt báo giá, ký hợp đồng điện tử (OTP), giấy chứng nhận & lịch nhắc hiệu chuẩn định kỳ sẽ được gửi trực tiếp về email này.'
+                  : '🔒 Vì lý do bảo mật (email dùng để nhận báo giá, hợp đồng và mã OTP ký số), nhân viên Sales không được phép nhập hoặc thay đổi email khách hàng — chỉ Trưởng phòng Kinh doanh (Head of Sales) mới có quyền này.'}
+              </small>
+            </div>
           </div>
 
           <div className="sales-cust-modal-footer">

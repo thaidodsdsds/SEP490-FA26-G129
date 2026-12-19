@@ -4,7 +4,9 @@ import {
   cloneProcedureApi,
   getProcedureDetailApi,
   getProceduresApi,
+  updateProcedureDocumentsApi,
 } from '../../../../services/procedure-service.js';
+import ReferenceDocumentsEditor from '../../../../components/ui/ReferenceDocumentsEditor.jsx';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
 
@@ -16,6 +18,7 @@ function ProcedureDetailPage() {
   const [historyVersions, setHistoryVersions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [cloning, setCloning] = useState(false);
+  const [savingDocs, setSavingDocs] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
@@ -48,6 +51,24 @@ function ProcedureDetailPage() {
       setError(err?.response?.data?.error?.message || err?.message || 'Lỗi khi nhân bản quy trình.');
     } finally {
       setCloning(false);
+    }
+  };
+
+  const handleUpdateDocuments = async (nextDocs) => {
+    setSavingDocs(true);
+    setError('');
+    try {
+      const updated = await updateProcedureDocumentsApi(id, nextDocs);
+      setProcedure(updated);
+      setFeedback('Đã cập nhật tài liệu tham chiếu của quy trình thành công.');
+    } catch (err) {
+      setError(
+        err?.response?.data?.error?.message ||
+          err?.message ||
+          'Không thể cập nhật tài liệu đính kèm của quy trình.',
+      );
+    } finally {
+      setSavingDocs(false);
     }
   };
 
@@ -231,6 +252,22 @@ function ProcedureDetailPage() {
                       {procedure.required_equipment?.description || 'Theo danh mục chuẩn phòng Lab'}
                     </div>
                   </div>
+                </div>
+
+                {/* Tài liệu văn bản ĐLVN / SOP đính kèm (cho phép bổ sung cả trên quy trình đang Active) */}
+                <div style={{ marginTop: 16 }}>
+                  <ReferenceDocumentsEditor
+                    documents={procedure.reference_documents || []}
+                    folder="procedures"
+                    onChange={handleUpdateDocuments}
+                    subtitle={
+                      savingDocs
+                        ? '⏳ Đang lưu danh sách tài liệu...'
+                        : 'Đính kèm văn bản ĐLVN gốc, SOP hoặc trích yếu phạm vi/sai số (PDF, ảnh, văn bản) để Trưởng phòng Kỹ thuật đọc lúc Thẩm định & KTV đọc trực tiếp lúc đo.'
+                    }
+                    title="Văn bản tiêu chuẩn ĐLVN & Tài liệu quy trình"
+                    viewerTitle={`Tài liệu quy trình: ${procedure.service_type?.name || ''} (${procedure.version})`}
+                  />
                 </div>
               </div>
 

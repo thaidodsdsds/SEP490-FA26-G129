@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../../../app/providers.jsx';
-import { isHeadSalesAccount } from '../../../app/role-routing.js';
+import { isCeoAccount, isHeadSalesAccount } from '../../../app/role-routing.js';
 import PageHeader from '../../../components/ui/PageHeader.jsx';
 import Toast from '../../../components/ui/Toast.jsx';
 import { listCustomersDetailedApi } from '../../../services/customer-service.js';
@@ -24,7 +24,12 @@ const COMMON_INDUSTRIES = [
 
 export default function SalesCustomerListPage() {
   const { session } = useAppContext() || {};
+  const userRole = session?.user?.role_name?.toLowerCase().replace(/[^a-z0-9]/g, '');
   const isHeadSales = isHeadSalesAccount(session?.user);
+  const canCreateCustomer =
+    isHeadSales ||
+    isCeoAccount(session?.user) ||
+    ['headsales', 'headofsales', 'admin', 'ceo'].includes(userRole);
 
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -99,7 +104,7 @@ export default function SalesCustomerListPage() {
   // Aggregate stats
   const totalDevices = customers.reduce((sum, c) => sum + (c.devices_count || 0), 0);
   const totalRequests = customers.reduce((sum, c) => sum + (c.service_requests_count || 0), 0);
-  const totalAccounts = customers.reduce((sum, c) => sum + (c.accounts_count || 0), 0);
+  const totalWithEmail = customers.filter((c) => Boolean(c.contact_email)).length;
 
   return (
     <div className="sales-cust-page">
@@ -118,25 +123,27 @@ export default function SalesCustomerListPage() {
             ? 'Tra cứu toàn bộ doanh nghiệp, phân công nhân viên Sales phụ trách (1-1) và quản lý hồ sơ thiết bị, hợp đồng.'
             : 'Danh sách khách hàng do bạn trực tiếp phụ trách theo phân công của Trưởng phòng Kinh doanh (HeadSales).'
         }
-        action={
-          <div style={{ display: 'flex', gap: 10 }}>
-            {isHeadSales && (
-              <Link
-                to="/internal/sales/customer-assignments"
-                className="sales-cust-btn-secondary"
-                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        actions={
+          canCreateCustomer ? (
+            <div style={{ display: 'flex', gap: 10 }}>
+              {isHeadSales && (
+                <Link
+                  to="/internal/sales/customer-assignments"
+                  className="sales-cust-btn-secondary"
+                  style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <span>👥</span> Phân công khách cho Sales
+                </Link>
+              )}
+              <button
+                type="button"
+                className="sales-cust-btn-primary"
+                onClick={handleOpenAdd}
               >
-                <span>👥</span> Phân công khách cho Sales
-              </Link>
-            )}
-            <button
-              type="button"
-              className="sales-cust-btn-primary"
-              onClick={handleOpenAdd}
-            >
-              <span>＋</span> Thêm khách hàng mới
-            </button>
-          </div>
+                <span>＋</span> Thêm khách hàng mới
+              </button>
+            </div>
+          ) : null
         }
       />
 
@@ -167,10 +174,10 @@ export default function SalesCustomerListPage() {
         </div>
 
         <div className="sales-cust-stat-card">
-          <div className="sales-cust-stat-icon contracts">👥</div>
+          <div className="sales-cust-stat-icon contracts">✉</div>
           <div className="sales-cust-stat-info">
-            <span className="sales-cust-stat-num">{totalAccounts}</span>
-            <span className="sales-cust-stat-label">Tài khoản liên hệ (Trang)</span>
+            <span className="sales-cust-stat-num">{totalWithEmail}</span>
+            <span className="sales-cust-stat-label">Đã có Email nhận tài liệu</span>
           </div>
         </div>
       </div>
@@ -238,15 +245,19 @@ export default function SalesCustomerListPage() {
             <p className="sales-cust-empty-desc">
               {search || industryFilter
                 ? 'Thử thay đổi từ khóa tìm kiếm hoặc bỏ chọn bộ lọc lĩnh vực.'
-                : 'Chưa có thông tin khách hàng nào trên hệ thống. Hãy thêm khách hàng đầu tiên!'}
+                : canCreateCustomer
+                  ? 'Chưa có thông tin khách hàng nào trên hệ thống. Hãy thêm khách hàng đầu tiên!'
+                  : 'Chưa có khách hàng nào được phân công cho bạn. Vui lòng liên hệ Trưởng phòng Kinh doanh (Head of Sales).'}
             </p>
-            <button
-              type="button"
-              className="sales-cust-btn-primary"
-              onClick={handleOpenAdd}
-            >
-              ＋ Thêm khách hàng mới
-            </button>
+            {canCreateCustomer && (
+              <button
+                type="button"
+                className="sales-cust-btn-primary"
+                onClick={handleOpenAdd}
+              >
+                ＋ Thêm khách hàng mới
+              </button>
+            )}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -256,8 +267,8 @@ export default function SalesCustomerListPage() {
                   <th>Tên Doanh nghiệp &amp; MST</th>
                   <th>Lĩnh vực</th>
                   <th>Sales phụ trách</th>
+                  <th>Liên hệ &amp; Email nhận tài liệu</th>
                   <th>Địa chỉ trụ sở</th>
-                  <th style={{ textAlign: 'center' }}>Tài khoản</th>
                   <th style={{ textAlign: 'center' }}>Thiết bị</th>
                   <th style={{ textAlign: 'center' }}>Đơn dịch vụ</th>
                   <th>Ngày tạo</th>
@@ -319,11 +330,37 @@ export default function SalesCustomerListPage() {
                         </span>
                       )}
                     </td>
-                    <td style={{ maxWidth: 280, color: '#475569' }}>
-                      <span title={c.address}>{c.address}</span>
+                    <td>
+                      {c.contact_email || c.contact_name ? (
+                        <div>
+                          {c.contact_name && (
+                            <div style={{ fontWeight: 600, fontSize: '0.82rem', color: '#0f172a' }}>
+                              {c.contact_name}
+                            </div>
+                          )}
+                          {c.contact_email ? (
+                            <div style={{ fontSize: '0.76rem', color: '#1a4ea6' }}>
+                              ✉ {c.contact_email}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.74rem', color: '#b45309' }}>
+                              ⚠ Chưa có email
+                            </div>
+                          )}
+                          {c.contact_phone && (
+                            <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                              ☎ {c.contact_phone}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '0.75rem', color: '#b45309' }}>
+                          ⚠ Chưa có email
+                        </span>
+                      )}
                     </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <span className="sales-cust-pill-count">{c.accounts_count ?? 0}</span>
+                    <td style={{ maxWidth: 260, color: '#475569' }}>
+                      <span title={c.address}>{c.address}</span>
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <span className="sales-cust-pill-count">{c.devices_count ?? 0}</span>

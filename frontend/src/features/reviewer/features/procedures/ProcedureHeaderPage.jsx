@@ -7,6 +7,7 @@ import {
   updateProcedureApi,
 } from '../../../../services/procedure-service.js';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
+import ReferenceDocumentsEditor from '../../../../components/ui/ReferenceDocumentsEditor.jsx';
 import ProcedureStepTracker from './ProcedureStepTracker.jsx';
 
 function ProcedureHeaderPage() {
@@ -22,6 +23,7 @@ function ProcedureHeaderPage() {
     humidity_range: '30 – 70 %RH',
     other_env: '',
     required_equipment: '',
+    reference_documents: [],
     effective_from: '',
   });
   const [loading, setLoading] = useState(isEditing);
@@ -45,6 +47,7 @@ function ProcedureHeaderPage() {
             humidity_range: proc.environment_requirement?.humidity || '30 – 70 %RH',
             other_env: proc.environment_requirement?.notes || '',
             required_equipment: proc.required_equipment?.description || '',
+            reference_documents: Array.isArray(proc.reference_documents) ? proc.reference_documents : [],
             effective_from: proc.effective_from || '',
           });
         })
@@ -78,6 +81,7 @@ function ProcedureHeaderPage() {
       required_equipment: {
         description: formData.required_equipment,
       },
+      reference_documents: formData.reference_documents,
       effective_from: formData.effective_from || null,
     };
 
@@ -300,6 +304,20 @@ function ProcedureHeaderPage() {
                 <small style={{ color: '#94a3b8', fontSize: '0.74rem' }}>
                   Danh sách trang thiết bị bắt buộc kỹ thuật viên chuẩn bị trước khi tiến hành thực hiện quy trình.
                 </small>
+              </div>
+
+              {/* Section 4: Văn bản tiêu chuẩn & Tài liệu tham chiếu */}
+              <div style={{ marginTop: 8 }}>
+                <ReferenceDocumentsEditor
+                  documents={formData.reference_documents}
+                  folder="procedures"
+                  onChange={(nextDocs) =>
+                    setFormData((prev) => ({ ...prev, reference_documents: nextDocs }))
+                  }
+                  subtitle="Đính kèm văn bản ĐLVN, SOP (PDF/Ảnh/TXT) hoặc nhập văn bản trích yếu để Trưởng phòng Kỹ thuật & KTV mở đọc trực tiếp."
+                  title="4. Văn bản tiêu chuẩn ĐLVN & Tài liệu hướng dẫn"
+                  viewerTitle="Tài liệu quy trình đo kiểm"
+                />
               </div>
 
               {/* Action buttons */}

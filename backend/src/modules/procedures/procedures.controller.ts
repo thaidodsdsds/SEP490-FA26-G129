@@ -16,6 +16,7 @@ import {
   publishProcedure,
   updateParameter,
   updateProcedure,
+  updateProcedureDocuments,
   updateStep,
   updateTestPoint,
 } from './procedures.service.js';
@@ -49,13 +50,20 @@ export const getSingleProcedure: RequestHandler = async (req, res, next) => {
 
 export const postProcedure: RequestHandler = async (req, res, next) => {
   try {
-    const { service_type_id, version, environment_requirement, required_equipment, effective_from } =
-      req.body ?? {};
+    const {
+      service_type_id,
+      version,
+      environment_requirement,
+      required_equipment,
+      reference_documents,
+      effective_from,
+    } = req.body ?? {};
     const created = await createProcedure({
       service_type_id: Number(service_type_id),
       version,
       environment_requirement,
       required_equipment,
+      reference_documents,
       effective_from,
     });
     return res.status(201).json(buildSuccessResponse(created));
@@ -71,6 +79,20 @@ export const putProcedure: RequestHandler = async (req, res, next) => {
       throw new AppError('Invalid procedure ID.', 400, ERROR_CODES.BAD_REQUEST);
     }
     const updated = await updateProcedure(id, req.body ?? {});
+    return res.status(200).json(buildSuccessResponse(updated));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const patchProcedureDocuments: RequestHandler = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!id || Number.isNaN(id) || id <= 0) {
+      throw new AppError('Invalid procedure ID.', 400, ERROR_CODES.BAD_REQUEST);
+    }
+    const { reference_documents } = req.body ?? {};
+    const updated = await updateProcedureDocuments(id, reference_documents);
     return res.status(200).json(buildSuccessResponse(updated));
   } catch (error) {
     return next(error);
