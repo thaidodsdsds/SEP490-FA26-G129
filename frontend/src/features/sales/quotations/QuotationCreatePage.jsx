@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAppContext } from '../../../app/providers.jsx';
 import { isHeadSalesAccount } from '../../../app/role-routing.js';
 import PageHeader from '../../../components/ui/PageHeader.jsx';
+import { scrollPageToTop } from '../../../utils/scrollToTop.js';
 import {
   createQuotationApi,
   extractApiErrorMessage,
@@ -441,10 +442,12 @@ function QuotationCreatePage() {
             : req,
         ),
       );
+      scrollPageToTop('smooth');
     } catch (error) {
       setFormError(
         extractApiErrorMessage(error, 'Không thể lưu báo giá. Vui lòng kiểm tra lại dữ liệu.'),
       );
+      scrollPageToTop('smooth');
     } finally {
       setSubmittingStatus('');
     }

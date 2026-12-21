@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '../../app/providers.jsx';
 import { loginApi, verify2FAApi, resend2FAApi } from '../../services/auth-service.js';
+import { setAuthToken } from '../../utils/authStorage.js';
 import isocalLogo from '../../assets/isocal_logo.png';
 import loginBg from '../../assets/login_bg.jpg';
 import '../../styles/auth.css';
@@ -176,7 +177,7 @@ export function CustomerLoginPage() {
 
       const { token, account } = res;
 
-      localStorage.setItem('isocal_token', token);
+      setAuthToken(token);
       const dashboardPath = startSession(account);
       const targetDestination = redirectParam || location.state?.from || dashboardPath;
       navigate(targetDestination, { replace: true });
@@ -203,7 +204,7 @@ export function CustomerLoginPage() {
         otp: otp.trim(),
       });
 
-      localStorage.setItem('isocal_token', token);
+      setAuthToken(token);
       const dashboardPath = startSession(account);
       const targetDestination = redirectParam || location.state?.from || dashboardPath;
       navigate(targetDestination, { replace: true });

@@ -3,11 +3,13 @@
  * All endpoints require an authenticated admin session.
  */
 
+import { clearAuthToken, getAuthToken } from '../utils/authStorage.js';
+
 const BASE = '/api/v1/admin';
 
 /* ─── helper ─────────────────────────────────────────────────────── */
 async function api(path, options = {}) {
-  const token = localStorage.getItem('isocal_token');
+  const token = getAuthToken();
   const res = await fetch(BASE + path, {
     headers: {
       'Content-Type': 'application/json',
@@ -18,7 +20,7 @@ async function api(path, options = {}) {
   const body = await res.json();
   if (!res.ok) {
     if (res.status === 401) {
-      localStorage.removeItem('isocal_token');
+      clearAuthToken();
       window.dispatchEvent(
         new CustomEvent('isocal:session-expired', {
           detail: { message: body?.error?.message || 'Phiên đăng nhập đã hết hạn.' },

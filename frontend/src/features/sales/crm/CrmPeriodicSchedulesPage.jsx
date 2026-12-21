@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { getAuthToken } from '../../../utils/authStorage.js';
 import './crm-schedules.css';
 
 export default function CrmPeriodicSchedulesPage() {
@@ -11,7 +12,7 @@ export default function CrmPeriodicSchedulesPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState('all'); // all, due30, wo_created, pending_wo
 
-  const token = localStorage.getItem('token') || '';
+  const token = getAuthToken() || '';
 
   const fetchSchedules = async () => {
     setLoading(true);

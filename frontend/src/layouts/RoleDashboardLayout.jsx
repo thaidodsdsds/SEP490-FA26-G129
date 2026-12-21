@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useAppContext } from '../app/providers.jsx';
 import { getRoleDashboardPath, getUserInitials } from '../app/role-routing.js';
 import AuthRequiredState from '../components/auth/AuthRequiredState.jsx';
+import { scrollPageToTop } from '../utils/scrollToTop.js';
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -138,6 +139,11 @@ function RoleDashboardLayout({ role, links, initials, name, profilePath }) {
       setOpenGroupMap((prev) => ({ ...prev, [activeGroupId]: true }));
     }
   }
+
+  // Luôn cuộn về đầu trang khi chuyển route
+  useEffect(() => {
+    scrollPageToTop('auto');
+  }, [location.pathname]);
 
   const toggleGroup = (groupId) => {
     setOpenGroupMap((prev) => ({

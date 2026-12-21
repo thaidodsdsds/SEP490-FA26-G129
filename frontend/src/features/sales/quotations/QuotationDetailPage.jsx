@@ -11,6 +11,7 @@ import {
   sendDraftQuotationApi,
 } from '../../../services/quotation-service.js';
 import ConfirmModal from '../../../components/ui/ConfirmModal.jsx';
+import { getAuthToken } from '../../../utils/authStorage.js';
 import './quotation-detail.css';
 
 const formatDate = (dateString) => {
@@ -242,7 +243,7 @@ function QuotationDetailPage({ role = 'sales' }) {
     setSharing(true);
     try {
       const res = await fetch(`/api/v1/public/staff/quotations/${quotation.id}/share-link`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+        headers: { Authorization: `Bearer ${getAuthToken() || ''}` },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Không thể lấy link chia sẻ.');
@@ -265,7 +266,7 @@ function QuotationDetailPage({ role = 'sales' }) {
     try {
       const res = await fetch(`/api/v1/public/staff/quotations/${quotation.id}/send-email`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+        headers: { Authorization: `Bearer ${getAuthToken() || ''}` },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Không thể gửi email.');

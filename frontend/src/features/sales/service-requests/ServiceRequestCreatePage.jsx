@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageHeader from '../../../components/ui/PageHeader.jsx';
+import { scrollPageToTop } from '../../../utils/scrollToTop.js';
 import {
   createCustomerDeviceApi,
   createServiceRequestApi,
@@ -175,10 +176,12 @@ function ServiceRequestCreatePage() {
       });
 
       setSelectedDeviceIds([]);
+      scrollPageToTop('smooth');
     } catch (error) {
       setFormError(
         extractApiErrorMessage(error, 'Không thể tạo phiếu yêu cầu dịch vụ. Vui lòng thử lại.'),
       );
+      scrollPageToTop('smooth');
     } finally {
       setSubmittingRequest(false);
     }

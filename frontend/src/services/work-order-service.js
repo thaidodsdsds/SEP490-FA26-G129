@@ -65,10 +65,12 @@ export const getTechnicianTasksApi = async () => {
 };
 
 /**
- * Đồng bộ kết quả thực hiện của kỹ thuật viên (hỗ trợ offline sync)
+ * Đồng bộ kết quả thực hiện của kỹ thuật viên (hỗ trợ offline sync — timeout 60s cho ảnh + ký số PAdES + cấp Tem QR)
  */
 export const syncTechnicianTasksApi = async (payload) => {
-  const response = await apiClient.post('/work-orders/technician/sync', payload);
+  const response = await apiClient.post('/work-orders/technician/sync', payload, {
+    timeout: 60000,
+  });
   return response.data?.data;
 };
 
@@ -113,20 +115,66 @@ export const getProcedureExecutionApi = async (serviceRequestItemId) => {
 };
 
 /**
- * Lưu tiến độ hoặc gửi hoàn tất thực hiện quy trình kỹ thuật (calibration_records, step_results, measurement_details)
+ * Lưu tiến độ hoặc gửi hoàn tất thực hiện quy trình kỹ thuật (timeout 60s cho ký số PAdES + phát hành Chứng nhận & Tem QR)
  */
 export const saveCalibrationRecordApi = async (payload) => {
-  const response = await apiClient.post('/work-orders/calibration-records', payload);
+  const response = await apiClient.post('/work-orders/calibration-records', payload, {
+    timeout: 60000,
+  });
   return response.data?.data;
 };
 
 /**
- * Đọc File object thành chuỗi Base64 Data URL
+ * Đọc File object thành chuỗi Base64 Data URL.
+ * Tự động nén ảnh chụp từ camera điện thoại (tối đa 1024px, JPEG 0.72 ~80KB)
+ * để không tràn hạn mức 5MB của localStorage khi làm việc Offline và đồng bộ nhanh qua 4G/Wi-Fi.
  */
 export const readFileAsDataUrl = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = (e) => resolve(e.target?.result || '');
+    reader.onload = (e) => {
+      const rawDataUrl = e.target?.result || '';
+      const isImage =
+        typeof file?.type === 'string' &&
+        file.type.startsWith('image/') &&
+        !file.type.includes('svg');
+      if (!isImage || typeof Image === 'undefined' || typeof document === 'undefined') {
+        resolve(rawDataUrl);
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1024;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.72);
+          resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    };
     reader.onerror = (err) => reject(err);
     reader.readAsDataURL(file);
   });
@@ -141,11 +189,15 @@ export const uploadFileToCloudApi = async ({ file, fileData, fileName, folder = 
     payloadData = await readFileAsDataUrl(file);
     resolvedName = resolvedName || file.name;
   }
-  const response = await apiClient.post('/uploads', {
-    file: payloadData,
-    fileName: resolvedName,
-    folder,
-  });
+  const response = await apiClient.post(
+    '/uploads',
+    {
+      file: payloadData,
+      fileName: resolvedName,
+      folder,
+    },
+    { timeout: 45000 },
+  );
   return response.data?.data;
 };
 

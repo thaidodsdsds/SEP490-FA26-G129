@@ -8,6 +8,7 @@ import {
   listQuotationsApi,
 } from '../../../services/quotation-service.js';
 import { formatCurrency } from '../../../utils/formatters.js';
+import { scrollPageToTop } from '../../../utils/scrollToTop.js';
 import '../customers/sales-customers.css';
 
 const STATUS_META = {
@@ -132,12 +133,14 @@ export default function HeadSalesQuotationApprovalPage() {
       });
       setReviewModal(null);
       setReviewNote('');
+      scrollPageToTop('smooth');
       await fetchQuotations();
     } catch (err) {
       setToast({
         message: extractApiErrorMessage(err, 'Không thể xử lý phê duyệt báo giá.'),
         tone: 'danger',
       });
+      scrollPageToTop('smooth');
     } finally {
       setSubmitting(false);
     }

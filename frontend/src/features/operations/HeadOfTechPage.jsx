@@ -8,6 +8,7 @@ import {
 } from '../../services/work-order-service.js';
 import ConfirmModal from '../../components/ui/ConfirmModal.jsx';
 import DocumentViewerModal from '../../components/ui/DocumentViewerModal.jsx';
+import { scrollPageToTop } from '../../utils/scrollToTop.js';
 import './operations.css';
 
 const toInputDateTime = (dateVal) => {
@@ -186,21 +187,60 @@ const getStandardField = (s) => {
   return 'Lĩnh vực khác';
 };
 
-const detectFieldForDevice = (deviceName = '', model = '', serviceField = '') => {
-  const fieldText = String(serviceField || '').toLowerCase();
-  if (fieldText.includes('điện') || fieldText.includes('electric')) return 'Điện - Điện từ';
-  if (fieldText.includes('nhiệt') || fieldText.includes('ẩm') || fieldText.includes('temp')) {
+const mapServiceFieldCode = (serviceField = '') => {
+  const raw = String(serviceField || '').trim();
+  if (!raw) return null;
+  const code = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '');
+
+  if (code === 'DIEN' || code.includes('DIEN') || code.includes('ELECTRIC')) {
+    return 'Điện - Điện từ';
+  }
+  if (
+    code === 'NHIET' ||
+    code.includes('NHIET') ||
+    code.includes('DOAM') ||
+    code.includes('TEMP') ||
+    code.includes('THERM')
+  ) {
     return 'Nhiệt độ - Độ ẩm';
   }
-  if (fieldText.includes('dài') || fieldText.includes('length') || fieldText.includes('hình học')) {
+  if (
+    code === 'DODAI' ||
+    code.includes('DODAI') ||
+    code.includes('HINHHOC') ||
+    code.includes('LENGTH') ||
+    code.includes('DIMENS')
+  ) {
     return 'Độ dài - Hình học';
   }
-  if (fieldText.includes('khối lượng') || fieldText.includes('mass') || fieldText.includes('lực')) {
+  if (
+    code === 'KHOILUONG' ||
+    code.includes('KHOILUONG') ||
+    code.includes('MASS') ||
+    code.includes('FORCE') ||
+    code.includes('LUC')
+  ) {
     return 'Khối lượng - Lực';
   }
-  if (fieldText.includes('áp suất') || fieldText.includes('pressure') || fieldText.includes('cơ học')) {
+  if (
+    code === 'APSUAT' ||
+    code.includes('APSUAT') ||
+    code.includes('PRESSURE') ||
+    code.includes('COHOC')
+  ) {
     return 'Áp suất - Cơ học';
   }
+  return null;
+};
+
+const detectFieldForDevice = (deviceName = '', model = '', serviceField = '') => {
+  const exactMapped = mapServiceFieldCode(serviceField);
+  if (exactMapped) return exactMapped;
 
   const text = `${deviceName || ''} ${model || ''}`.toLowerCase();
   if (
@@ -333,8 +373,9 @@ function HeadOfTechPage() {
     return () => clearTimeout(timer);
   }, [feedback]);
 
-  // Cascading Field -> Master Standard state
+  // Cascading Field -> Master Standard state (kế thừa tự động từ bước Thẩm định kỹ thuật)
   const [selectedField, setSelectedField] = useState('Điện - Điện từ');
+  const [showFieldOverride, setShowFieldOverride] = useState(false);
 
   // Filter & Search logic
   const filteredOrders = useMemo(() => {
@@ -400,8 +441,9 @@ function HeadOfTechPage() {
     const defaultEnd = new Date(defaultStart);
     defaultEnd.setHours(11, 30, 0, 0);
 
-    // Tự động kế thừa Chuẩn đối chứng từ phân công cũ hoặc từ bước Thẩm định kỹ thuật (Technical Appraisal)
-    let initialField = detectFieldForDevice(item.device_name, item.model, item.field);
+    // Tự động kế thừa Lĩnh vực & Chuẩn đối chứng từ bước Thẩm định kỹ thuật (Technical Appraisal)
+    const inheritedField = mapServiceFieldCode(item.field);
+    let initialField = inheritedField || detectFieldForDevice(item.device_name, item.model, item.field);
     let initialMasterStandardId = '';
 
     if (item.assignment?.master_standard?.id) {
@@ -417,13 +459,14 @@ function HeadOfTechPage() {
         (s) => String(s.id) === String(item.appraised_master_standard_id),
       );
       if (appraisedStd) {
-        initialField = getStandardField(appraisedStd);
+        initialField = inheritedField || getStandardField(appraisedStd);
         if (appraisedStd.is_valid) {
           initialMasterStandardId = String(appraisedStd.id);
         }
       }
     }
     setSelectedField(initialField);
+    setShowFieldOverride(false);
 
     setAssignment({
       orderId: order.work_order_id,
@@ -433,6 +476,9 @@ function HeadOfTechPage() {
       model: item.model,
       serial: item.serial_number,
       serviceField: item.field || '',
+      serviceName: item.service_name || '',
+      standardCode: item.standard_code || '',
+      inheritedField: inheritedField || '',
       customer: order.customer_name,
       technicianId: item.assignment?.technician?.id ? String(item.assignment.technician.id) : '',
       masterStandardId: initialMasterStandardId,
@@ -791,9 +837,11 @@ function HeadOfTechPage() {
         tone: 'success',
       });
       setAssignment(null);
+      scrollPageToTop('smooth');
       await loadData();
     } catch (err) {
       setFormError(err?.response?.data?.error?.message || 'Không thể lưu phân công thiết bị.');
+      scrollPageToTop('smooth');
     } finally {
       setSaving(false);
     }
@@ -818,6 +866,7 @@ function HeadOfTechPage() {
           });
           setAssignment(null);
           closeConfirmModal();
+          scrollPageToTop('smooth');
           await loadData();
         } catch (err) {
           setFormError(err?.response?.data?.error?.message || 'Không thể hủy phân công.');
@@ -936,11 +985,24 @@ function HeadOfTechPage() {
               </span>
               <span>•</span>
               <span>
-                Lĩnh vực đo đề xuất:{' '}
+                {assignment.inheritedField ? 'Lĩnh vực (kế thừa từ Thẩm định): ' : 'Lĩnh vực đo đề xuất: '}
                 <strong style={{ color: '#38bdf8' }}>
-                  {detectFieldForDevice(assignment.device, assignment.model, assignment.serviceField)}
+                  {assignment.inheritedField ||
+                    detectFieldForDevice(assignment.device, assignment.model, assignment.serviceField)}
                 </strong>
               </span>
+              {assignment.standardCode && (
+                <>
+                  <span>•</span>
+                  <span>
+                    Quy trình:{' '}
+                    <strong style={{ color: '#fff' }}>
+                      {assignment.standardCode}
+                      {assignment.serviceName ? ` (${assignment.serviceName})` : ''}
+                    </strong>
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -1067,7 +1129,7 @@ function HeadOfTechPage() {
                 )}
               </div>
 
-              {/* 2. CHỌN LĨNH VỰC TRƯỚC -> CHỌN CHUẨN ĐỐI CHỨNG */}
+              {/* 2. CHUẨN ĐỐI CHỨNG (TỰ ĐỘNG KẾ THỪA LĨNH VỰC TỪ BƯỚC THẨM ĐỊNH KỸ THUẬT) */}
               <div
                 style={{
                   marginBottom: '24px',
@@ -1077,77 +1139,162 @@ function HeadOfTechPage() {
                   borderRadius: '12px',
                 }}
               >
-                <label
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '0.9rem',
-                    display: 'block',
-                    marginBottom: '6px',
-                    color: '#1e293b',
-                  }}
-                >
-                  2. Chọn lĩnh vực đo lường (ISO/IEC 17025) <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0 0 12px' }}>
-                  Hệ thống tự động đề xuất theo tên thiết bị. Bấm chọn lĩnh vực bên dưới để lọc danh sách các Chuẩn đối chứng:
-                </p>
-
-                {/* Field Pills / Selector */}
                 <div
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
                     gap: '8px',
-                    marginBottom: '16px',
+                    flexWrap: 'wrap',
+                    marginBottom: '10px',
                   }}
                 >
-                  {STANDARD_FIELDS.map((f) => {
-                    const count = (standardsByField[f.id] || []).length;
-                    const isSelected = selectedField === f.id;
-                    return (
-                      <button
-                        disabled={isCompletedAssignment || isInProgressAssignment}
-                        key={f.id}
-                        onClick={() => handleSelectField(f.id)}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          padding: '10px 8px',
-                          borderRadius: '8px',
-                          border: isSelected ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                          background: isSelected ? '#e0f2fe' : '#ffffff',
-                          color: isSelected ? '#0369a1' : '#334155',
-                          cursor: isCompletedAssignment || isInProgressAssignment ? 'not-allowed' : 'pointer',
-                          opacity: isCompletedAssignment || isInProgressAssignment ? 0.65 : 1,
-                          transition: 'all 0.15s ease',
-                          textAlign: 'center',
-                        }}
-                        type="button"
-                      >
-                        <span style={{ fontSize: '1.3rem', marginBottom: '2px' }}>{f.icon}</span>
-                        <span
-                          style={{
-                            fontSize: '0.78rem',
-                            fontWeight: isSelected ? 700 : 600,
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          {f.label}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '0.68rem',
-                            color: isSelected ? '#0284c7' : '#94a3b8',
-                            marginTop: '3px',
-                          }}
-                        >
-                          {count} chuẩn
-                        </span>
-                      </button>
-                    );
-                  })}
+                  <label
+                    style={{
+                      fontWeight: 700,
+                      fontSize: '0.9rem',
+                      margin: 0,
+                      color: '#1e293b',
+                    }}
+                  >
+                    2. Chuẩn đối chứng (Master Standard – ISO/IEC 17025){' '}
+                    <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+
+                  {assignment.inheritedField && !isCompletedAssignment && !isInProgressAssignment && (
+                    <button
+                      onClick={() => setShowFieldOverride((prev) => !prev)}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#0284c7',
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                        padding: 0,
+                      }}
+                      type="button"
+                    >
+                      {showFieldOverride ? 'Ẩn bộ chọn lĩnh vực' : 'Đổi lĩnh vực khác'}
+                    </button>
+                  )}
                 </div>
+
+                {/* Banner hiển thị lĩnh vực đã tự động kế thừa từ bước Thẩm định */}
+                {assignment.inheritedField && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                      padding: '10px 12px',
+                      marginBottom: '14px',
+                      borderRadius: '8px',
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      fontSize: '0.8rem',
+                      color: '#1e3a8a',
+                    }}
+                  >
+                    <div>
+                    
+                      <strong>
+                        {STANDARD_FIELDS.find((f) => f.id === selectedField)?.icon || '🔬'}{' '}
+                        {selectedField}
+                      </strong>
+                      {assignment.standardCode && (
+                        <span style={{ color: '#475569', marginLeft: '6px' }}>
+                          ({assignment.standardCode})
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        color: '#0284c7',
+                        background: '#ffffff',
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        border: '1px solid #bae6fd',
+                      }}
+                    >
+                      {currentFieldStandards.length} chuẩn phù hợp
+                    </span>
+                  </div>
+                )}
+
+                {/* Chỉ hiện lưới 6 nút chọn lĩnh vực khi thiết bị chưa có lĩnh vực thẩm định hoặc người dùng chủ động bấm "Đổi lĩnh vực khác" */}
+                {(!assignment.inheritedField || showFieldOverride) && (
+                  <>
+                    <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0 0 10px' }}>
+                      {assignment.inheritedField
+                        ? 'Chọn lĩnh vực khác nếu cần dùng chuẩn đối chứng chéo lĩnh vực:'
+                        : 'Chọn lĩnh vực đo lường để lọc danh sách Chuẩn đối chứng:'}
+                    </p>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, 1fr)',
+                        gap: '8px',
+                        marginBottom: '16px',
+                      }}
+                    >
+                      {STANDARD_FIELDS.map((f) => {
+                        const count = (standardsByField[f.id] || []).length;
+                        const isSelected = selectedField === f.id;
+                        return (
+                          <button
+                            disabled={isCompletedAssignment || isInProgressAssignment}
+                            key={f.id}
+                            onClick={() => handleSelectField(f.id)}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              padding: '10px 8px',
+                              borderRadius: '8px',
+                              border: isSelected ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                              background: isSelected ? '#e0f2fe' : '#ffffff',
+                              color: isSelected ? '#0369a1' : '#334155',
+                              cursor:
+                                isCompletedAssignment || isInProgressAssignment
+                                  ? 'not-allowed'
+                                  : 'pointer',
+                              opacity: isCompletedAssignment || isInProgressAssignment ? 0.65 : 1,
+                              transition: 'all 0.15s ease',
+                              textAlign: 'center',
+                            }}
+                            type="button"
+                          >
+                            <span style={{ fontSize: '1.3rem', marginBottom: '2px' }}>{f.icon}</span>
+                            <span
+                              style={{
+                                fontSize: '0.78rem',
+                                fontWeight: isSelected ? 700 : 600,
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              {f.label}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                color: isSelected ? '#0284c7' : '#94a3b8',
+                                marginTop: '3px',
+                              }}
+                            >
+                              {count} chuẩn
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
 
                 {/* Dropdown Chuẩn đối chứng (CHỈ HIỂN THỊ CHUẨN THUỘC LĨNH VỰC ĐÃ CHỌN) */}
                 <div>

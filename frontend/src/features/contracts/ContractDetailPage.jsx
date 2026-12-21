@@ -15,6 +15,8 @@ import { formatCurrency, formatDate } from '../../utils/formatters.js';
 import { getStatusClass, getStatusLabel } from './contractConstants.js';
 import DigitalSignatureStamp from '../../components/DigitalSignatureStamp.jsx';
 import ConfirmModal from '../../components/ui/ConfirmModal.jsx';
+import { scrollPageToTop } from '../../utils/scrollToTop.js';
+import { getAuthToken } from '../../utils/authStorage.js';
 import './contracts.css';
 
 const formatLongDate = (value) => {
@@ -129,8 +131,10 @@ function ContractDetailPage({ basePath }) {
       const updated = await action(contract.id);
       setContract(updated);
       closeConfirmModal();
+      scrollPageToTop('smooth');
     } catch (actionFailure) {
       setActionError(extractApiErrorMessage(actionFailure, 'Thao tác không thành công.'));
+      scrollPageToTop('smooth');
     } finally {
       setBusy(false);
     }
@@ -177,6 +181,7 @@ function ContractDetailPage({ basePath }) {
       setContract(updated);
       setRejectOpen(false);
       setRejectReason('');
+      scrollPageToTop('smooth');
     } catch (rejectFailure) {
       setRejectError(extractApiErrorMessage(rejectFailure, 'Không thể từ chối hợp đồng.'));
     } finally {
@@ -211,7 +216,7 @@ function ContractDetailPage({ basePath }) {
     setSharing(true);
     try {
       const res = await fetch(`/api/v1/public/staff/contracts/${contract.id}/share-link`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+        headers: { Authorization: `Bearer ${getAuthToken() || ''}` },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Không thể lấy link ký.');
@@ -237,7 +242,7 @@ function ContractDetailPage({ basePath }) {
         try {
           const res = await fetch(`/api/v1/public/staff/contracts/${contract.id}/send-email`, {
             method: 'POST',
-            headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+            headers: { Authorization: `Bearer ${getAuthToken() || ''}` },
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.message || 'Không thể gửi email.');
