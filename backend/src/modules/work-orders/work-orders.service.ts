@@ -3856,6 +3856,8 @@ export const syncTechnicianTasks = async (
 ): Promise<{
   success: boolean;
   synced_count: number;
+  failed_count: number;
+  failed_errors: string[];
   issued_certificates_count: number;
   issued_seals: Array<{ assignment_id: number; certificate_no: string | null; seal_code: string | null }>;
   message: string;
@@ -3867,6 +3869,8 @@ export const syncTechnicianTasks = async (
 
   const tasksToSync = syncPayload.tasks || [];
   let updatedCount = 0;
+  let failedCount = 0;
+  const failedErrors: string[] = [];
   let issuedCertificatesCount = 0;
   const issuedSeals: Array<{ assignment_id: number; certificate_no: string | null; seal_code: string | null }> = [];
 
@@ -3996,8 +4000,12 @@ export const syncTechnicianTasks = async (
                 seal_code: savedRec.certificate.seal_code || null,
               });
             }
-          } catch (syncSaveErr) {
+          } catch (syncSaveErr: any) {
+            failedCount += 1;
+            const errMsg = syncSaveErr?.message || 'Lỗi lưu biên bản hiệu chuẩn';
+            failedErrors.push(`Assignment #${asg.id}: ${errMsg}`);
             console.warn(`syncTechnicianTasks: lỗi lưu biên bản cho assignment #${asg.id}:`, syncSaveErr);
+            continue;
           }
         }
 
@@ -4030,11 +4038,16 @@ export const syncTechnicianTasks = async (
       : '';
 
   return {
-    success: true,
+    success: failedCount === 0,
     synced_count: updatedCount,
+    failed_count: failedCount,
+    failed_errors: failedErrors,
     issued_certificates_count: issuedCertificatesCount,
     issued_seals: issuedSeals,
-    message: `Đã đồng bộ thành công ${updatedCount} bản ghi công việc lên hệ thống Web.${certSummary}`,
+    message:
+      failedCount > 0
+        ? `Đồng bộ được ${updatedCount} bản ghi, lỗi ${failedCount} bản ghi (${failedErrors[0] || 'kiểm tra lại số liệu'}).`
+        : `Đã đồng bộ thành công ${updatedCount} bản ghi công việc lên hệ thống Web.${certSummary}`,
     timestamp: new Date().toISOString(),
   };
 };

@@ -220,7 +220,6 @@ export default function PublicQuotationPage() {
         {isSent ? (
           <div className="pub-action-bar">
             <div className="pub-action-info">
-              <span>💡 Quý khách có thể chấp thuận hoặc yêu cầu điều chỉnh báo giá trực tuyến ngay tại đây mà không cần đăng nhập.</span>
             </div>
             <div className="pub-action-btns">
               <button

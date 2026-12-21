@@ -1,12 +1,19 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { getAccountRole, getRoleDashboardPath } from './role-routing.js';
 import SessionExpiredModal from '../components/auth/SessionExpiredModal.jsx';
+import {
+  clearAuthSession,
+  clearAuthToken,
+  getAuthToken,
+  getAuthUser,
+  setAuthUser,
+} from '../utils/authStorage.js';
 
 const AppContext = createContext(null);
 
 /**
  * Decode a JWT payload without verifying the signature.
- * Used only to restore UI session from localStorage on page load.
+ * Used only to restore per-tab UI session from sessionStorage on page load.
  */
 function decodeJwtPayload(token) {
   try {
@@ -18,20 +25,12 @@ function decodeJwtPayload(token) {
 }
 
 /**
- * Try to restore a user session from a stored JWT token.
+ * Try to restore a user session from the current tab's stored JWT token.
  * Returns { user, expiredOnLoad }
  */
 function restoreSessionFromStorage() {
-  const token = localStorage.getItem('isocal_token');
-  const storedUserRaw = localStorage.getItem('isocal_user');
-  let storedUser = null;
-  if (storedUserRaw) {
-    try {
-      storedUser = JSON.parse(storedUserRaw);
-    } catch {
-      storedUser = null;
-    }
-  }
+  const token = getAuthToken();
+  const storedUser = getAuthUser();
 
   if (!token) {
     // Support offline mobile technician session where user authenticated in offline mode
@@ -43,7 +42,7 @@ function restoreSessionFromStorage() {
 
   const payload = decodeJwtPayload(token);
   if (!payload) {
-    localStorage.removeItem('isocal_token');
+    clearAuthToken();
     return { user: storedUser || null, expiredOnLoad: false };
   }
   // Check expiry
@@ -52,8 +51,7 @@ function restoreSessionFromStorage() {
     if (storedUser && typeof window !== 'undefined' && window.location.pathname.startsWith('/mobile')) {
       return { user: { ...payload, ...storedUser }, expiredOnLoad: false };
     }
-    localStorage.removeItem('isocal_token');
-    localStorage.removeItem('isocal_user');
+    clearAuthSession();
     return { user: null, expiredOnLoad: true };
   }
 
@@ -91,17 +89,12 @@ export function AppProviders({ children }) {
     }
     setIsSessionExpired(false);
     setUser(account);
-    try {
-      localStorage.setItem('isocal_user', JSON.stringify(account));
-    } catch {
-      // ignore
-    }
+    setAuthUser(account);
     return dashboardPath;
   };
 
   const endSession = () => {
-    localStorage.removeItem('isocal_token');
-    localStorage.removeItem('isocal_user');
+    clearAuthSession();
     setUser(null);
     setIsSessionExpired(false);
   };

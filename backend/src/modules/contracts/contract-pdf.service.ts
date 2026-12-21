@@ -154,10 +154,17 @@ const drawSignatureBox = (
         align: 'left',
       })
       .fillColor('#059669')
-      .text(`Xác thực: ISOCAL eSign Root CA`, stampX + 6, stampY + 64, {
-        width: stampW - 12,
-        align: 'left',
-      });
+      .text(
+        signature.signature_metadata?.tsa_authority
+          ? `TSA (RFC 3161): DigiCert Trusted G4 TSA`
+          : `Xác thực: X.509 PAdES-B-T | DigiCert TSA`,
+        stampX + 6,
+        stampY + 64,
+        {
+          width: stampW - 12,
+          align: 'left',
+        },
+      );
   } else {
     doc
       .fillColor('#9ca3af')

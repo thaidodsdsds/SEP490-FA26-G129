@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAppContext } from '../../app/providers.jsx';
 import { getUserInitials } from '../../app/role-routing.js';
 import { loginApi } from '../../services/auth-service.js';
+import { getAuthToken, setAuthToken, setAuthUser } from '../../utils/authStorage.js';
 import {
   deleteFileFromCloudApi,
   getTechnicianTasksApi,
@@ -215,10 +216,8 @@ function MobileTechnicianApp() {
     setLoginError('');
     try {
       const { token, account } = await loginApi(emailToUse, passwordToUse);
-      localStorage.setItem('isocal_token', token);
-      try {
-        localStorage.setItem('isocal_user', JSON.stringify(account));
-      } catch {}
+      setAuthToken(token);
+      setAuthUser(account);
 
       startSession(account);
       setToastMessage(`✓ Xin chào ${account.full_name || account.email}! Đã kích hoạt phiên KTV.`);
@@ -228,9 +227,7 @@ function MobileTechnicianApp() {
       if (isNetworkOrServerDown) {
         const matchedOffline = OFFLINE_TECH_ACCOUNTS.find((a) => a.email.toLowerCase() === emailToUse);
         if (matchedOffline && passwordToUse === 'Isocal@123') {
-          try {
-            localStorage.setItem('isocal_user', JSON.stringify(matchedOffline));
-          } catch {}
+          setAuthUser(matchedOffline);
           startSession(matchedOffline);
           setToastMessage(`📶 Đã đăng nhập chế độ Ngoại tuyến: ${matchedOffline.full_name}`);
           setLoginLoading(false);
@@ -324,16 +321,43 @@ function MobileTechnicianApp() {
   // ─── Bi-directional Sync Function ────────────────────────────────────
   const handleSyncWithWeb = async () => {
     if (!effectiveOnline) {
-      setToastMessage('⚠️ Không thể đồng bộ khi đang mất mạng. Vui lòng bật 4G/Wifi!');
+      setToastMessage('⚠️ Không thể đồng bộ khi đang mất mạng. Vui lòng bật 4G/Wifi hoặc tắt chế độ Mô phỏng mất mạng!');
       return;
     }
+    const authToken = getAuthToken();
+    if (!authToken) {
+      setToastMessage('⚠️ Phiên đăng nhập ngoại tuyến chưa có JWT token. Hãy sang tab Tài khoản đăng nhập lại (dữ liệu đo offline vẫn giữ nguyên) rồi bấm Đồng bộ!');
+      return;
+    }
+
     setIsSyncing(true);
     try {
       const pendingTasks = tasks.filter((t) => t.pendingSync);
+      const payloadTasks = pendingTasks.length > 0 ? pendingTasks : tasks;
+      // Loại bỏ bản sao dư thừa fileData/inspectionPhotoData trùng lặp với file/inspectionPhoto để gói tin nhẹ tối đa
+      const compactTasks = payloadTasks.map((t) => ({
+        ...t,
+        inspectionPhotoData:
+          t.inspectionPhotoData && t.inspectionPhotoData === t.inspectionPhoto
+            ? undefined
+            : t.inspectionPhotoData,
+        steps: Array.isArray(t.steps)
+          ? t.steps.map((s) => ({
+              ...s,
+              fileData: s.fileData && s.fileData === s.file ? undefined : s.fileData,
+            }))
+          : t.steps,
+      }));
+
       const res = await syncTechnicianTasksApi({
-        tasks: pendingTasks.length > 0 ? pendingTasks : tasks,
+        tasks: compactTasks,
         queue: syncQueue,
       });
+
+      if (res?.success === false || (res?.failed_count || 0) > 0) {
+        setToastMessage(`⚠️ ${res?.message || 'Một số bản ghi đồng bộ chưa thành công, dữ liệu vẫn được giữ trên máy.'}`);
+        return;
+      }
 
       // Pull fresh tasks from server so newly auto-issued Certificate & QR Seal appear immediately on Mobile
       let refreshedList = null;
@@ -369,7 +393,16 @@ function MobileTechnicianApp() {
 
       setToastMessage(`✓ ${res?.message || 'Đồng bộ hai chiều với Web thành công!'}`);
     } catch (err) {
-      setToastMessage(err?.response?.data?.error?.message || 'Lỗi khi đồng bộ lên máy chủ. Dữ liệu vẫn được lưu an toàn trên máy.');
+      const isTimeout = err?.code === 'ECONNABORTED';
+      const status = err?.response?.status;
+      setToastMessage(
+        status === 401
+          ? '⚠️ Phiên đăng nhập đã hết hạn — hãy đăng nhập lại khi có mạng rồi bấm Đồng bộ lại (dữ liệu vẫn giữ nguyên).'
+          : isTimeout
+            ? '⚠️ Kết nối mạng chậm (quá thời gian chờ). Dữ liệu vẫn được giữ an toàn trên máy, hãy bấm Đồng bộ lại!'
+            : err?.response?.data?.error?.message ||
+              '⚠️ Không kết nối được máy chủ Web. Kiểm tra lại Wi-Fi/Hotspot cùng mạng LAN với máy chủ rồi bấm Đồng bộ lại!',
+      );
     } finally {
       setIsSyncing(false);
     }
@@ -806,8 +839,24 @@ function MobileTechnicianApp() {
           ? '✓ Đã ký số (SHA-256), tự động phát hành Giấy chứng nhận & Tem QR gửi khách hàng!'
           : '✓ Đã lưu tiến độ quy trình kỹ thuật vào CSDL!',
       );
-    } catch {
-      setToastMessage('📶 Đã lưu tiến độ trên máy, sẽ đồng bộ khi kết nối ổn định.');
+    } catch (err) {
+      // Đảm bảo đánh dấu pendingSync: true để dữ liệu ký/đo KHÔNG BAO GIỜ bị pullRemote ghi đè mất
+      setTasks((current) => {
+        const marked = current.map((t) =>
+          t.id === targetTask.id ? { ...t, ...targetTask, pendingSync: true } : t,
+        );
+        try {
+          localStorage.setItem(tasksCacheKey, JSON.stringify(marked));
+        } catch (e) {
+          console.warn(e);
+        }
+        return marked;
+      });
+      setToastMessage(
+        err?.response?.data?.error?.message
+          ? `⚠️ ${err.response.data.error.message} — Đã lưu tạm vào hàng chờ Đồng bộ.`
+          : '📶 Mạng không ổn định — Đã lưu biên bản vào hàng chờ Đồng bộ trên máy!',
+      );
     } finally {
       setIsSavingRecord(false);
     }

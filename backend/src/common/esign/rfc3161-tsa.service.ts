@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import forge from 'node-forge';
 
 const OID_SHA256 = '2.16.840.1.101.3.4.2.1';
@@ -147,14 +149,55 @@ export const inspectTimeStampTokenAsn1 = (
   return { tsaAuthorityName, genTime };
 };
 
+const postBinaryIpv4 = (
+  tsaUrl: string,
+  body: Buffer,
+  timeoutMs: number,
+): Promise<{ statusCode: number; body: Buffer }> =>
+  new Promise((resolve, reject) => {
+    const parsed = new URL(tsaUrl);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    const req = transport.request(
+      parsed,
+      {
+        method: 'POST',
+        family: 4, // Ép IPv4 tránh lỗi IPv6 ENETUNREACH / timeout trên mạng Wi-Fi VN
+        timeout: timeoutMs,
+        headers: {
+          'Content-Type': 'application/timestamp-query',
+          Accept: 'application/timestamp-reply',
+          'Content-Length': body.length,
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            statusCode: res.statusCode ?? 0,
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+
+    req.on('error', reject);
+    req.on('timeout', () => {
+      req.destroy(new Error(`RFC 3161 TSA timeout after ${timeoutMs}ms (${tsaUrl})`));
+    });
+
+    req.write(body);
+    req.end();
+  });
+
 /**
  * Gọi thật sang máy chủ Dấu thời gian mật mã bên thứ 3 chuẩn RFC 3161 (ưu tiên DigiCert TSA:
  * `http://timestamp.digicert.com`, dự phòng `https://freetsa.org/tsr`).
- * Miễn phí 100%, không cần tài khoản/GPKD, có timeout an toàn 6 giây.
+ * Miễn phí 100%, không cần tài khoản/GPKD, ép IPv4 với timeout an toàn.
  */
 export const requestRfc3161Timestamp = async (
   signatureBytes: Buffer,
-  timeoutMs = 6000,
+  timeoutMs = 5000,
 ): Promise<Rfc3161TimestampResult | null> => {
   if (String(process.env.ESIGN_DISABLE_TSA || '').toLowerCase() === 'true') {
     return null;
@@ -164,24 +207,14 @@ export const requestRfc3161Timestamp = async (
   const urls = getDefaultTsaUrls();
 
   for (const tsaUrl of urls) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(tsaUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/timestamp-query',
-          Accept: 'application/timestamp-reply',
-        },
-        body: new Uint8Array(reqDer),
-        signal: controller.signal,
-      });
+      const response = await postBinaryIpv4(tsaUrl, reqDer, timeoutMs);
 
-      if (!response.ok) {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
         continue;
       }
 
-      const respBuf = Buffer.from(await response.arrayBuffer());
+      const respBuf = response.body;
       const respAsn1 = forge.asn1.fromDer(respBuf.toString('binary'));
 
       // TimeStampResp ::= SEQUENCE { status PKIStatusInfo, timeStampToken ContentInfo OPTIONAL }
@@ -212,8 +245,6 @@ export const requestRfc3161Timestamp = async (
       };
     } catch {
       // Thử TSA dự phòng tiếp theo hoặc fallback offline êm ái
-    } finally {
-      clearTimeout(timer);
     }
   }
 

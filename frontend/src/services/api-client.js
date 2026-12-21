@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearAuthToken, getAuthToken } from '../utils/authStorage.js';
 
 const resolveApiBaseUrl = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
@@ -20,9 +21,9 @@ const apiClient = axios.create({
   },
 });
 
-// Attach JWT token from localStorage on every request
+// Attach JWT token from current tab's auth storage on every request
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('isocal_token');
+  const token = getAuthToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -38,8 +39,8 @@ apiClient.interceptors.response.use(
     const isLoginRequest = error.config?.url?.includes('/auth/login');
 
     if (status === 401 && !isLoginRequest) {
-      // Clear expired / invalid token
-      localStorage.removeItem('isocal_token');
+      // Clear expired / invalid token for this tab only
+      clearAuthToken();
 
       // Dispatch global session expired event for modal and state management
       window.dispatchEvent(

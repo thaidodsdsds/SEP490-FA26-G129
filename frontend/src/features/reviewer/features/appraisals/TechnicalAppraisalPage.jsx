@@ -10,6 +10,7 @@ import StatusPill from '../../shared/StatusPill.jsx';
 import ConfirmModal from '../../../../components/ui/ConfirmModal.jsx';
 import DocumentViewerModal from '../../../../components/ui/DocumentViewerModal.jsx';
 import ProcedurePickerDropdown from './ProcedurePickerDropdown.jsx';
+import { scrollPageToTop } from '../../../../utils/scrollToTop.js';
 
 const MEASUREMENT_FIELDS = [
   { value: '', label: '-- Tất cả lĩnh vực --' },
@@ -245,9 +246,11 @@ function TechnicalAppraisalPage() {
         tone: 'success',
       });
       setSelectedRequest(null);
+      scrollPageToTop('smooth');
       await fetchAppraisals();
     } catch (err) {
       setFormError(extractApiErrorMessage(err, 'Không thể lưu kết quả thẩm định.'));
+      scrollPageToTop('smooth');
     } finally {
       setSubmitting(false);
     }
@@ -273,9 +276,11 @@ function TechnicalAppraisalPage() {
         tone: 'success',
       });
       setSelectedRequest(null);
+      scrollPageToTop('smooth');
       await fetchAppraisals();
     } catch (err) {
       setFormError(extractApiErrorMessage(err, 'Không thể từ chối yêu cầu.'));
+      scrollPageToTop('smooth');
     } finally {
       setSubmitting(false);
     }

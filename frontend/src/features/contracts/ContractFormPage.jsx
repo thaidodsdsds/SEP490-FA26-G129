@@ -13,6 +13,7 @@ import {
 } from '../../services/contract-service.js';
 import { formatCurrency } from '../../utils/formatters.js';
 import { numberToVietnameseWords } from '../../utils/number-to-words.js';
+import { scrollPageToTop } from '../../utils/scrollToTop.js';
 import './contracts.css';
 
 const emptyParty = () => ({
@@ -314,6 +315,7 @@ function ContractFormPage({ basePath }) {
       navigate(`${basePath}/${saved.id}`, { replace: true });
     } catch (saveError) {
       setError(extractApiErrorMessage(saveError, 'Không lưu được hợp đồng.'));
+      scrollPageToTop('smooth');
     } finally {
       setSaving(false);
     }

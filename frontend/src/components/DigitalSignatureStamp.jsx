@@ -110,8 +110,12 @@ export default function DigitalSignatureStamp({
         <div className="digi-stamp-footer">
           <span>
             {isOtpVerified
-              ? 'Xác thực: OTP Email + PAdES'
-              : 'Xác thực: X.509 PAdES-B-T'}
+              ? hasDigiCertTsa
+                ? 'Xác thực: OTP Email + PAdES-B-T'
+                : 'Xác thực: OTP Email + PAdES'
+              : hasDigiCertTsa
+                ? 'Xác thực: X.509 PAdES-B-T'
+                : 'Xác thực: X.509 PAdES-B'}
           </span>
           <span className="digi-stamp-ca">{caBadgeLabel}</span>
         </div>
