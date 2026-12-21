@@ -7,6 +7,7 @@ import {
   saveWorkOrderAssignmentApi,
 } from '../../services/work-order-service.js';
 import ConfirmModal from '../../components/ui/ConfirmModal.jsx';
+import DocumentViewerModal from '../../components/ui/DocumentViewerModal.jsx';
 import './operations.css';
 
 const toInputDateTime = (dateVal) => {
@@ -185,7 +186,22 @@ const getStandardField = (s) => {
   return 'Lĩnh vực khác';
 };
 
-const detectFieldForDevice = (deviceName = '', model = '') => {
+const detectFieldForDevice = (deviceName = '', model = '', serviceField = '') => {
+  const fieldText = String(serviceField || '').toLowerCase();
+  if (fieldText.includes('điện') || fieldText.includes('electric')) return 'Điện - Điện từ';
+  if (fieldText.includes('nhiệt') || fieldText.includes('ẩm') || fieldText.includes('temp')) {
+    return 'Nhiệt độ - Độ ẩm';
+  }
+  if (fieldText.includes('dài') || fieldText.includes('length') || fieldText.includes('hình học')) {
+    return 'Độ dài - Hình học';
+  }
+  if (fieldText.includes('khối lượng') || fieldText.includes('mass') || fieldText.includes('lực')) {
+    return 'Khối lượng - Lực';
+  }
+  if (fieldText.includes('áp suất') || fieldText.includes('pressure') || fieldText.includes('cơ học')) {
+    return 'Áp suất - Cơ học';
+  }
+
   const text = `${deviceName || ''} ${model || ''}`.toLowerCase();
   if (
     text.includes('vạn năng') ||
@@ -237,6 +253,8 @@ const detectFieldForDevice = (deviceName = '', model = '') => {
   if (
     text.includes('áp suất') ||
     text.includes('áp kế') ||
+    text.includes('huyết áp') ||
+    text.includes('sphygmomanometer') ||
     text.includes('manometer') ||
     text.includes('bar') ||
     text.includes('psi') ||
@@ -275,6 +293,7 @@ function HeadOfTechPage() {
   const [filter, setFilter] = useState('all');
   const [assignment, setAssignment] = useState(null);
   const [formError, setFormError] = useState('');
+  const [standardDocViewerOpen, setStandardDocViewerOpen] = useState(false);
 
   // Load assignments and resources from Backend API
   const loadData = async () => {
@@ -381,14 +400,27 @@ function HeadOfTechPage() {
     const defaultEnd = new Date(defaultStart);
     defaultEnd.setHours(11, 30, 0, 0);
 
-    // Tự động nhận diện lĩnh vực phù hợp cho thiết bị hoặc lấy từ chuẩn đã gán
-    let initialField = detectFieldForDevice(item.device_name, item.model);
+    // Tự động kế thừa Chuẩn đối chứng từ phân công cũ hoặc từ bước Thẩm định kỹ thuật (Technical Appraisal)
+    let initialField = detectFieldForDevice(item.device_name, item.model, item.field);
+    let initialMasterStandardId = '';
+
     if (item.assignment?.master_standard?.id) {
+      initialMasterStandardId = String(item.assignment.master_standard.id);
       const existingStd = resources.master_standards.find(
-        (s) => String(s.id) === String(item.assignment.master_standard.id),
+        (s) => String(s.id) === initialMasterStandardId,
       );
       if (existingStd) {
         initialField = getStandardField(existingStd);
+      }
+    } else if (item.appraised_master_standard_id) {
+      const appraisedStd = resources.master_standards.find(
+        (s) => String(s.id) === String(item.appraised_master_standard_id),
+      );
+      if (appraisedStd) {
+        initialField = getStandardField(appraisedStd);
+        if (appraisedStd.is_valid) {
+          initialMasterStandardId = String(appraisedStd.id);
+        }
       }
     }
     setSelectedField(initialField);
@@ -400,10 +432,12 @@ function HeadOfTechPage() {
       device: item.device_name,
       model: item.model,
       serial: item.serial_number,
+      serviceField: item.field || '',
       customer: order.customer_name,
       technicianId: item.assignment?.technician?.id ? String(item.assignment.technician.id) : '',
-      masterStandardId: item.assignment?.master_standard?.id
-        ? String(item.assignment.master_standard.id)
+      masterStandardId: initialMasterStandardId,
+      appraisedMasterStandardId: item.appraised_master_standard_id
+        ? String(item.appraised_master_standard_id)
         : '',
       scheduledStart: item.assignment?.scheduled_start
         ? toInputDateTime(item.assignment.scheduled_start)
@@ -412,6 +446,7 @@ function HeadOfTechPage() {
         ? toInputDateTime(item.assignment.scheduled_end)
         : toInputDateTime(defaultEnd),
       assignmentId: item.assignment?.id || null,
+      assignmentStatus: item.assignment?.status || null,
     });
   };
 
@@ -501,7 +536,7 @@ function HeadOfTechPage() {
     );
   }, [assignment?.technicianId, resources.technicians]);
 
-  // Realtime Conflict Detection: Phát hiện trùng lịch khi xếp
+  // Realtime Conflict Detection: Phát hiện trùng lịch KỸ THUẬT VIÊN khi xếp
   const scheduleConflict = useMemo(() => {
     if (!selectedTechnician || !assignment?.scheduledStart || !assignment?.scheduledEnd) return null;
     const newStart = new Date(assignment.scheduledStart).getTime();
@@ -525,6 +560,34 @@ function HeadOfTechPage() {
     assignment?.scheduledEnd,
     assignment?.assignmentId,
   ]);
+
+  // Realtime Conflict Detection: Phát hiện trùng lịch THIẾT BỊ CHUẨN ĐỐI CHỨNG (Master Standard)
+  const standardConflict = useMemo(() => {
+    if (!selectedStandard || !assignment?.scheduledStart || !assignment?.scheduledEnd) return null;
+    const newStart = new Date(assignment.scheduledStart).getTime();
+    const newEnd = new Date(assignment.scheduledEnd).getTime();
+    if (Number.isNaN(newStart) || Number.isNaN(newEnd) || newEnd <= newStart) return null;
+
+    const schedules = Array.isArray(selectedStandard.schedules) ? selectedStandard.schedules : [];
+    return (
+      schedules.find((s) => {
+        if (assignment.assignmentId && s.assignment_id === assignment.assignmentId) return false;
+        if (s.status === 'Cancelled' || s.status === 'Completed' || s.status === 'Done') return false;
+        const sStart = new Date(s.scheduled_start).getTime();
+        const sEnd = new Date(s.scheduled_end).getTime();
+        return newStart < sEnd && newEnd > sStart;
+      }) || null
+    );
+  }, [
+    selectedStandard,
+    assignment?.scheduledStart,
+    assignment?.scheduledEnd,
+    assignment?.assignmentId,
+  ]);
+
+  const isCompletedAssignment =
+    assignment?.assignmentStatus === 'Completed' || assignment?.assignmentStatus === 'Done';
+  const isInProgressAssignment = assignment?.assignmentStatus === 'InProgress';
 
   // Technicians filtering and stats for the Technician Schedule Board
   const filteredTechnicians = useMemo(() => {
@@ -693,9 +756,21 @@ function HeadOfTechPage() {
       return;
     }
 
+    if (isCompletedAssignment) {
+      setFormError('Thiết bị này đã hoàn thành hiệu chuẩn, không thể chỉnh sửa phân công.');
+      return;
+    }
+
     if (scheduleConflict) {
       setFormError(
         `Không thể lưu phân công! Kỹ thuật viên "${selectedTechnician?.full_name}" đã có lịch thực hiện "${scheduleConflict.device_name}" từ ${formatSchedule(scheduleConflict.scheduled_start, scheduleConflict.scheduled_end)}. Vui lòng đổi khung giờ hoặc chọn kỹ thuật viên khác.`,
+      );
+      return;
+    }
+
+    if (standardConflict) {
+      setFormError(
+        `Không thể lưu phân công! Chuẩn đối chứng "${selectedStandard?.name}" đang được KTV "${standardConflict.technician_name}" sử dụng cho "${standardConflict.device_name}" (${standardConflict.work_order_code}) từ ${formatSchedule(standardConflict.scheduled_start, standardConflict.scheduled_end)}. Vui lòng chọn chuẩn khác hoặc đổi khung giờ!`,
       );
       return;
     }
@@ -863,7 +938,7 @@ function HeadOfTechPage() {
               <span>
                 Lĩnh vực đo đề xuất:{' '}
                 <strong style={{ color: '#38bdf8' }}>
-                  {detectFieldForDevice(assignment.device, assignment.model)}
+                  {detectFieldForDevice(assignment.device, assignment.model, assignment.serviceField)}
                 </strong>
               </span>
             </div>
@@ -934,6 +1009,7 @@ function HeadOfTechPage() {
                   1. Kỹ thuật viên phụ trách <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <select
+                  disabled={isCompletedAssignment || isInProgressAssignment}
                   id="assignee"
                   name="technicianId"
                   onChange={updateAssignmentField}
@@ -944,9 +1020,10 @@ function HeadOfTechPage() {
                     borderRadius: '10px',
                     border: '1.5px solid #cbd5e1',
                     fontSize: '0.92rem',
-                    background: '#f8fafc',
+                    background: isCompletedAssignment || isInProgressAssignment ? '#f1f5f9' : '#f8fafc',
                     color: '#0f172a',
                     fontWeight: 500,
+                    cursor: isCompletedAssignment || isInProgressAssignment ? 'not-allowed' : 'pointer',
                   }}
                   value={assignment.technicianId}
                 >
@@ -954,7 +1031,7 @@ function HeadOfTechPage() {
                   {resources.technicians.map((t) => (
                     <option key={t.id} value={String(t.id)}>
                       {t.full_name} ({t.role_name}){' '}
-                      {t.workload?.workload_level ? `[Tải: ${t.workload.workload_level}]` : ''}
+                      {t.workload?.workload_text ? `[${t.workload.workload_text}]` : ''}
                     </option>
                   ))}
                 </select>
@@ -972,16 +1049,18 @@ function HeadOfTechPage() {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
                     }}
                   >
                     <div>
                       Email: <strong>{selectedTechnician.email}</strong> · SĐT:{' '}
                       <strong>{selectedTechnician.phone || 'Chưa cập nhật'}</strong>
                     </div>
-                    {selectedTechnician.workload?.active_tasks_count !== undefined && (
+                    {selectedTechnician.workload?.active_count !== undefined && (
                       <span style={{ fontWeight: 600 }}>
                         Đang phụ trách:{' '}
-                        <strong>{selectedTechnician.workload.active_tasks_count}</strong> thiết bị
+                        <strong>{selectedTechnician.workload.active_count}</strong> thiết bị
                       </span>
                     )}
                   </div>
@@ -1027,6 +1106,7 @@ function HeadOfTechPage() {
                     const isSelected = selectedField === f.id;
                     return (
                       <button
+                        disabled={isCompletedAssignment || isInProgressAssignment}
                         key={f.id}
                         onClick={() => handleSelectField(f.id)}
                         style={{
@@ -1038,7 +1118,8 @@ function HeadOfTechPage() {
                           border: isSelected ? '2px solid #0284c7' : '1px solid #cbd5e1',
                           background: isSelected ? '#e0f2fe' : '#ffffff',
                           color: isSelected ? '#0369a1' : '#334155',
-                          cursor: 'pointer',
+                          cursor: isCompletedAssignment || isInProgressAssignment ? 'not-allowed' : 'pointer',
+                          opacity: isCompletedAssignment || isInProgressAssignment ? 0.65 : 1,
                           transition: 'all 0.15s ease',
                           textAlign: 'center',
                         }}
@@ -1084,6 +1165,7 @@ function HeadOfTechPage() {
                     <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <select
+                    disabled={isCompletedAssignment || isInProgressAssignment}
                     id="standard"
                     name="masterStandardId"
                     onChange={updateAssignmentField}
@@ -1094,8 +1176,9 @@ function HeadOfTechPage() {
                       borderRadius: '8px',
                       border: '1.5px solid #cbd5e1',
                       fontSize: '0.88rem',
-                      background: '#ffffff',
+                      background: isCompletedAssignment || isInProgressAssignment ? '#f1f5f9' : '#ffffff',
                       color: '#0f172a',
+                      cursor: isCompletedAssignment || isInProgressAssignment ? 'not-allowed' : 'pointer',
                     }}
                     value={assignment.masterStandardId}
                   >
@@ -1160,6 +1243,72 @@ function HeadOfTechPage() {
                       </span>
                     </div>
                   )}
+
+                  {selectedStandard &&
+                    Array.isArray(selectedStandard.reference_documents) &&
+                    selectedStandard.reference_documents.length > 0 && (
+                      <div style={{ marginTop: '8px' }}>
+                        <button
+                          onClick={() => setStandardDocViewerOpen(true)}
+                          style={{
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: '7px',
+                            padding: '5px 11px',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                          type="button"
+                        >
+                          📄 Xem trực tiếp tài liệu &amp; chứng nhận chuẩn ({selectedStandard.reference_documents.length})
+                        </button>
+                      </div>
+                    )}
+
+                  {assignment.appraisedMasterStandardId &&
+                    String(assignment.masterStandardId) === String(assignment.appraisedMasterStandardId) && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          fontSize: '0.76rem',
+                          color: '#0369a1',
+                          fontWeight: 600,
+                        }}
+                      >
+                        ✓ Đã tự động kế thừa Chuẩn đối chứng được chỉ định từ bước Thẩm định kỹ thuật.
+                      </div>
+                    )}
+
+                  {/* Master Standard Schedule Conflict Alert */}
+                  {standardConflict && (
+                    <div className="conflict-alert" role="alert" style={{ marginTop: '12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                        <span style={{ fontSize: '1.3rem', lineHeight: 1 }}>⚠️</span>
+                        <div>
+                          <strong style={{ color: '#991b1b', fontSize: '0.86rem' }}>
+                            CẢNH BÁO TRÙNG LỊCH THIẾT BỊ CHUẨN ĐỐI CHỨNG!
+                          </strong>
+                          <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#7f1d1d', lineHeight: 1.45 }}>
+                            Chuẩn <strong>"{selectedStandard?.name}"</strong> (SN: {selectedStandard?.serial_number}) đã được gán cho KTV{' '}
+                            <strong>{standardConflict.technician_name}</strong> đo thiết bị{' '}
+                            <strong>"{standardConflict.device_name}"</strong> ({standardConflict.work_order_code}) vào khoảng:
+                          </p>
+                          <div
+                            style={{
+                              marginTop: '5px',
+                              fontWeight: 700,
+                              color: '#991b1b',
+                              fontSize: '0.84rem',
+                            }}
+                          >
+                            🕒 {formatSchedule(standardConflict.scheduled_start, standardConflict.scheduled_end)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1189,6 +1338,7 @@ function HeadOfTechPage() {
                       Thời gian bắt đầu:
                     </span>
                     <input
+                      disabled={isCompletedAssignment}
                       id="scheduled-start"
                       name="scheduledStart"
                       onChange={updateAssignmentField}
@@ -1199,6 +1349,7 @@ function HeadOfTechPage() {
                         borderRadius: '8px',
                         border: '1.5px solid #cbd5e1',
                         fontSize: '0.88rem',
+                        background: isCompletedAssignment ? '#f1f5f9' : '#ffffff',
                       }}
                       type="datetime-local"
                       value={assignment.scheduledStart}
@@ -1216,6 +1367,7 @@ function HeadOfTechPage() {
                       Thời gian kết thúc:
                     </span>
                     <input
+                      disabled={isCompletedAssignment}
                       id="scheduled-end"
                       name="scheduledEnd"
                       onChange={updateAssignmentField}
@@ -1226,6 +1378,7 @@ function HeadOfTechPage() {
                         borderRadius: '8px',
                         border: '1.5px solid #cbd5e1',
                         fontSize: '0.88rem',
+                        background: isCompletedAssignment ? '#f1f5f9' : '#ffffff',
                       }}
                       type="datetime-local"
                       value={assignment.scheduledEnd}
@@ -1290,6 +1443,25 @@ function HeadOfTechPage() {
                 </p>
               )}
 
+              {(isCompletedAssignment || isInProgressAssignment) && (
+                <div
+                  style={{
+                    marginTop: '14px',
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    background: isCompletedAssignment ? '#f0fdf4' : '#fffbeb',
+                    border: `1px solid ${isCompletedAssignment ? '#bbf7d0' : '#fde68a'}`,
+                    color: isCompletedAssignment ? '#166534' : '#92400e',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  {isCompletedAssignment
+                    ? '🔒 Thiết bị này đã hoàn thành hiệu chuẩn — hồ sơ phân công đã được khóa, không thể chỉnh sửa hoặc hủy.'
+                    : '🔒 Kỹ thuật viên đang thực hiện đo kiểm — không thể đổi KTV, đổi Chuẩn đối chứng hoặc hủy phân công này.'}
+                </div>
+              )}
+
               {/* Actions Footer */}
               <div
                 style={{
@@ -1302,7 +1474,7 @@ function HeadOfTechPage() {
                 }}
               >
                 <div>
-                  {assignment.assignmentId && (
+                  {assignment.assignmentId && !isCompletedAssignment && !isInProgressAssignment && (
                     <button
                       className="button"
                       disabled={saving}
@@ -1330,17 +1502,25 @@ function HeadOfTechPage() {
                     style={{ padding: '9px 18px', fontSize: '0.88rem' }}
                     type="button"
                   >
-                    Hủy bỏ
+                    {isCompletedAssignment ? 'Quay lại' : 'Hủy bỏ'}
                   </button>
-                  <button
-                    className="button button-primary"
-                    disabled={saving || Boolean(scheduleConflict)}
-                    style={{ fontWeight: 700, padding: '9px 24px', fontSize: '0.88rem' }}
-                    title={scheduleConflict ? 'Không thể lưu do bị trùng lịch' : 'Lưu phân công'}
-                    type="submit"
-                  >
-                    {saving ? 'Đang lưu...' : 'Lưu phân công'}
-                  </button>
+                  {!isCompletedAssignment && (
+                    <button
+                      className="button button-primary"
+                      disabled={saving || Boolean(scheduleConflict) || Boolean(standardConflict)}
+                      style={{ fontWeight: 700, padding: '9px 24px', fontSize: '0.88rem' }}
+                      title={
+                        scheduleConflict
+                          ? 'Không thể lưu do trùng lịch Kỹ thuật viên'
+                          : standardConflict
+                            ? 'Không thể lưu do trùng lịch Thiết bị chuẩn đối chứng'
+                            : 'Lưu phân công'
+                      }
+                      type="submit"
+                    >
+                      {saving ? 'Đang lưu...' : 'Lưu phân công'}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1617,6 +1797,23 @@ function HeadOfTechPage() {
           onCancel={closeConfirmModal}
           onConfirm={confirmModal.onConfirm}
           title={confirmModal.title}
+        />
+
+        {/* Modal xem trực tiếp tài liệu của Chuẩn đối chứng */}
+        <DocumentViewerModal
+          documents={selectedStandard?.reference_documents || []}
+          isOpen={standardDocViewerOpen}
+          onClose={() => setStandardDocViewerOpen(false)}
+          subtitle={
+            selectedStandard
+              ? `SN: ${selectedStandard.serial_number} · Cấp chính xác: ${selectedStandard.accuracy_class || '—'}`
+              : ''
+          }
+          title={
+            selectedStandard
+              ? `Tài liệu chuẩn đối chứng: ${selectedStandard.name}`
+              : 'Tài liệu chuẩn đối chứng'
+          }
         />
       </div>
     );
@@ -1990,7 +2187,11 @@ function HeadOfTechPage() {
                           onClick={() => openAssignment(order, item)}
                           type="button"
                         >
-                          {asg ? 'Điều chỉnh' : 'Phân công'}
+                          {asg?.status === 'Completed' || asg?.status === 'Done'
+                            ? 'Xem lịch'
+                            : asg
+                              ? 'Điều chỉnh'
+                              : 'Phân công'}
                         </button>
                       </div>
                     );

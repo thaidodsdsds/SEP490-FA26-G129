@@ -7,6 +7,7 @@ import {
   type CertificatePdfData,
   type CertificatePdfMeasurement,
 } from './certificate-pdf.service.js';
+import { requestRfc3161Timestamp } from '../../common/esign/rfc3161-tsa.service.js';
 
 export interface CertificateActor {
   id: number;
@@ -818,6 +819,12 @@ export const signCertificate = async (
       );
     }
 
+    const certTsa = await requestRfc3161Timestamp(Buffer.from(documentHash, 'hex'));
+    const certProvider = certTsa ? 'ISOCAL-PADES-BT-DIGICERT-TSA' : 'ISOCAL-PADES-X509-P12';
+    const certTsaTokenHash = certTsa
+      ? crypto.createHash('sha256').update(certTsa.timeStampTokenDer).digest('hex')
+      : null;
+
     await queryRunner.query(
       `INSERT INTO digital_signatures (
          contract_id,
@@ -836,7 +843,7 @@ export const signCertificate = async (
          created_at
        ) VALUES (
          $1, $2, $3, 'CertificateRelease', $4, $5,
-         'ISOCAL-PKI-SHA256', $6, $7, $8, $9::jsonb, 'Signed', $10, $10
+         $6, $7, $8, $9, $10::jsonb, 'Signed', $11, $11
        )`,
       [
         detail.contract_id,
@@ -844,6 +851,7 @@ export const signCertificate = async (
         certificateId,
         actor.id,
         signerName,
+        certProvider,
         transactionId,
         documentHash,
         signatureValue,
@@ -854,6 +862,14 @@ export const signCertificate = async (
           calibration_record_id: detail.record_id,
           snapshot_hash: documentHash,
           signed_at: signedAt.toISOString(),
+          signature_standard: certTsa
+            ? 'PAdES-B-T (ISO 32000 + RFC 3161)'
+            : 'PAdES-B (ISO 32000 X.509)',
+          tsa_provider: certTsa ? 'DigiCert RFC 3161 TSA' : null,
+          tsa_authority: certTsa?.tsaAuthorityName || null,
+          tsa_time_utc: certTsa?.genTime || null,
+          tsa_url: certTsa?.tsaUrl || null,
+          tsa_token_sha256: certTsaTokenHash,
         }),
         signedAt,
       ],

@@ -56,8 +56,20 @@ export const updateProcedureApi = async (id, payload) => {
   return response.data?.data;
 };
 
+export const updateProcedureDocumentsApi = async (id, referenceDocuments) => {
+  const response = await apiClient.patch(`/calibration-procedures/${id}/documents`, {
+    reference_documents: referenceDocuments,
+  });
+  return response.data?.data;
+};
+
 export const publishProcedureApi = async (id) => {
   const response = await apiClient.post(`/calibration-procedures/${id}/publish`);
+  return response.data?.data;
+};
+
+export const deactivateProcedureApi = async (id) => {
+  const response = await apiClient.post(`/calibration-procedures/${id}/deactivate`);
   return response.data?.data;
 };
 

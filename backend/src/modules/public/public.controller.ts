@@ -4,7 +4,7 @@ import { ERROR_CODES } from '../../common/constants.js';
 import { AppError } from '../../common/errors.js';
 import { buildSuccessResponse } from '../../common/response.js';
 import dataSource from '../../database/dataSource.js';
-import { Contract, Customer, DigitalSignature, Account, Certificate } from '../../database/entities.js';
+import { Contract, Account, Certificate } from '../../database/entities.js';
 import {
   approveQuotation,
   getQuotationDetail,
@@ -36,6 +36,7 @@ import {
 } from '../../common/emailService.js';
 import { getCertificateDetail } from '../certificates/certificates.service.js';
 import { getCertificateAbsolutePath } from '../certificates/certificate-pdf.service.js';
+import { resolveCustomerEmail } from '../../common/customerEmail.js';
 import env from '../../config/env.js';
 
 const maskEmail = (email: string): string => {
@@ -43,30 +44,6 @@ const maskEmail = (email: string): string => {
   if (!domain || user.length <= 2) return email;
   const maskedUser = user.slice(0, 2) + '*'.repeat(Math.max(1, user.length - 2));
   return `${maskedUser}@${domain}`;
-};
-
-/**
- * Tra cứu email gửi thông báo của khách hàng
- */
-const resolveCustomerEmail = async (customerId: number): Promise<string> => {
-  if (process.env.TEST_CUSTOMER_EMAIL) {
-    return process.env.TEST_CUSTOMER_EMAIL;
-  }
-
-  const account = await dataSource.getRepository(Account).findOne({
-    where: { customer_id: customerId },
-    order: { id: 'ASC' },
-  });
-  if (account?.email && !account.email.endsWith('.test') && !account.email.includes('example.com')) {
-    return account.email;
-  }
-
-  const customer = await dataSource.getRepository(Customer).findOne({
-    where: { id: customerId },
-  });
-  if ((customer as any)?.email) return (customer as any).email;
-
-  return 'nguyendinhduong131004@gmail.com';
 };
 
 // ==================== BÁO GIÁ CÔNG KHAI (QUOTATIONS) ====================

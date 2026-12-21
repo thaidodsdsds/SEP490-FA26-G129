@@ -65,7 +65,6 @@ import ProtectedRoute from '../components/auth/ProtectedRoute.jsx';
 // Auth pages
 import { CustomerLoginPage } from '../features/auth/CustomerLoginPage.jsx';
 import { StaffLoginPage } from '../features/auth/StaffLoginPage.jsx';
-import { RegisterPage } from '../features/auth/RegisterPage.jsx';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.jsx';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.jsx';
 import SealVerificationPage from '../features/public/SealVerificationPage.jsx';
@@ -81,7 +80,7 @@ const publicRoutes = [
   // Standalone auth pages — no wrapping layout, each manages its own shell
   { path: '/login', element: <CustomerLoginPage /> },
   { path: '/staff-login', element: <StaffLoginPage /> },
-  { path: '/register', element: <RegisterPage /> },
+  { path: '/register', element: <Navigate to="/login" replace /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
   // Standalone Mobile PWA routes for Technician Offline App
@@ -182,6 +181,14 @@ const adminRoutes = [
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'roles', element: <RolesPage /> },
       { path: 'service-types', element: <ServiceTypesPage /> },
+      { path: 'procedures', element: <ProceduresPage /> },
+      { path: 'procedures/new', element: <ProcedureHeaderPage /> },
+      { path: 'procedures/:id', element: <ProcedureDetailPage /> },
+      { path: 'procedures/:id/edit', element: <ProcedureHeaderPage /> },
+      { path: 'procedures/:id/steps', element: <ProcedureStepsPage /> },
+      { path: 'procedures/:id/parameters', element: <ProcedureParametersPage /> },
+      { path: 'procedures/:id/preview', element: <ProcedurePreviewPage /> },
+      { path: 'standards', element: <StandardsPage /> },
       { path: 'contracts', element: <ContractListPage basePath="/internal/admin/contracts" canCreate /> },
       { path: 'contracts/new', element: <ContractFormPage basePath="/internal/admin/contracts" /> },
       { path: 'contracts/:id', element: <ContractDetailPage basePath="/internal/admin/contracts" /> },

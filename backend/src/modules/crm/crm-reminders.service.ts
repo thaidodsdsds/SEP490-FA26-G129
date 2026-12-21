@@ -5,14 +5,13 @@ import {
   Device,
   PeriodicCalibrationSchedule,
   ServiceRequestItem,
-  MasterStandard,
   WorkOrder,
-  WorkOrderAssignment,
 } from '../../database/entities.js';
 import {
   sendCrmCalibrationReminderEmail,
   sendCrmPeriodicWorkOrderCreatedEmail,
 } from '../../common/emailService.js';
+import { resolveCustomerEmail } from '../../common/customerEmail.js';
 import { AppError } from '../../common/errors.js';
 import { ERROR_CODES } from '../../common/constants.js';
 
@@ -136,8 +135,6 @@ export const createWorkOrderForPeriodicSchedule = async (
 ): Promise<{ workOrder: WorkOrder; schedule: PeriodicCalibrationSchedule }> => {
   const scheduleRepo = dataSource.getRepository(PeriodicCalibrationSchedule);
   const woRepo = dataSource.getRepository(WorkOrder);
-  const asgRepo = dataSource.getRepository(WorkOrderAssignment);
-  const sriRepo = dataSource.getRepository(ServiceRequestItem);
 
   const schedule = await scheduleRepo.findOne({
     where: { id: scheduleId },
@@ -149,60 +146,32 @@ export const createWorkOrderForPeriodicSchedule = async (
   }
 
   let workOrder: WorkOrder;
+  const linkedQuotationId = schedule.contract?.quotation_id || undefined;
 
   if (schedule.work_order_id) {
     const existingWo = await woRepo.findOne({ where: { id: schedule.work_order_id } });
     if (existingWo) {
+      if (!existingWo.quotation_id && linkedQuotationId) {
+        existingWo.quotation_id = linkedQuotationId;
+        await woRepo.save(existingWo);
+      }
       workOrder = existingWo;
     } else {
       workOrder = woRepo.create({
         contract_id: schedule.contract_id || undefined,
+        quotation_id: linkedQuotationId,
         status: 'Open',
       });
       await woRepo.save(workOrder);
     }
   } else {
-    // Tạo mới Work Order ở trạng thái Open
+    // Tạo mới Work Order ở trạng thái Open để Trưởng phòng Kỹ thuật phân công KTV & Chuẩn đối chứng (có kiểm tra trùng lịch)
     workOrder = woRepo.create({
       contract_id: schedule.contract_id || undefined,
+      quotation_id: linkedQuotationId,
       status: 'Open',
     });
     await woRepo.save(workOrder);
-  }
-
-  // Tìm hoặc tạo service_request_item tương ứng cho thiết bị nếu cần phân công
-  let targetSri = await sriRepo.findOne({
-    where: { device_id: schedule.device_id },
-    order: { id: 'DESC' },
-  });
-
-  if (targetSri) {
-    // Kiểm tra xem đã có assignment trong Work Order này chưa
-    const existingAsg = await asgRepo.findOne({
-      where: {
-        work_order_id: workOrder.id,
-        service_request_item_id: targetSri.id,
-      },
-    });
-
-    if (!existingAsg) {
-      const defaultStd = await dataSource
-        .getRepository(MasterStandard)
-        .findOne({ where: { status: 'Active' } });
-      const startDate = new Date(schedule.scheduled_date);
-      const endDate = new Date(startDate.getTime() + 4 * 3600 * 1000);
-      const asg = asgRepo.create({
-        work_order_id: workOrder.id,
-        service_request_item_id: targetSri.id,
-        technician_id: 4, // KTV mặc định hoặc chờ phân công lại
-        master_standard_id: targetSri.master_standard_id || defaultStd?.id || 1,
-        assigned_by: 5, // Trưởng phòng Kỹ thuật (Head of Tech - Pham Minh Duc)
-        scheduled_start: startDate,
-        scheduled_end: endDate,
-        status: 'Assigned',
-      });
-      await asgRepo.save(asg);
-    }
   }
 
   schedule.work_order_id = workOrder.id;
@@ -211,7 +180,7 @@ export const createWorkOrderForPeriodicSchedule = async (
   await scheduleRepo.save(schedule);
 
   // Gửi email cho Khách hàng
-  const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
+  const targetEmail = await resolveCustomerEmail(schedule.customer_id);
   void sendCrmPeriodicWorkOrderCreatedEmail({
     to: targetEmail,
     companyName: schedule.customer?.company_name || 'Quý khách hàng',
@@ -245,7 +214,6 @@ export const scanAndProcessCrmReminders = async (): Promise<{
   notifiedSales: string[];
 }> => {
   const scheduleRepo = dataSource.getRepository(PeriodicCalibrationSchedule);
-  const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
 
   const notifiedHeadOfTech: string[] = [];
   const notifiedSales: string[] = [];
@@ -285,9 +253,10 @@ export const scanAndProcessCrmReminders = async (): Promise<{
       s.reminder_30d_sent_at = new Date();
       await scheduleRepo.save(s);
       reminders30dSent += 1;
+      const recipientEmail = await resolveCustomerEmail(s.customer_id);
 
       void sendCrmCalibrationReminderEmail({
-        to: targetEmail,
+        to: recipientEmail,
         companyName: s.customer?.company_name,
         daysRemaining: diffDays,
         devices: [
@@ -312,9 +281,10 @@ export const scanAndProcessCrmReminders = async (): Promise<{
       s.reminder_7d_sent_at = new Date();
       await scheduleRepo.save(s);
       reminders7dSent += 1;
+      const recipientEmail = await resolveCustomerEmail(s.customer_id);
 
       void sendCrmCalibrationReminderEmail({
-        to: targetEmail,
+        to: recipientEmail,
         companyName: s.customer?.company_name,
         daysRemaining: diffDays,
         devices: [
@@ -371,7 +341,7 @@ export const getCrmPeriodicSchedules = async (): Promise<PeriodicScheduleItem[]>
       contract_code: s.contract?.contract_code || null,
       customer_id: s.customer_id,
       customer_name: s.customer?.company_name || 'Khách hàng',
-      customer_email: (s.customer as any)?.email || (s.customer as any)?.accounts?.[0]?.email || 'nguyendinhduong131004@gmail.com',
+      customer_email: s.customer?.contact_email || process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com',
       device_id: s.device_id,
       device_name: s.device?.name || 'Thiết bị',
       device_model: s.device?.model || null,

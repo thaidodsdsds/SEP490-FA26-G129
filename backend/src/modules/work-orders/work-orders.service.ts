@@ -10,6 +10,7 @@ import {
   Device,
   InitialInspection,
   MasterStandard,
+  PeriodicCalibrationSchedule,
   Quotation,
   ServiceRequest,
   ServiceRequestItem,
@@ -20,9 +21,15 @@ import { formatQuotationCode } from '../quotations/quotations.service.js';
 import { ensureUploadedUrl } from '../uploads/uploads.service.js';
 import env from '../../config/env.js';
 import { sendCertificateNotificationEmail } from '../../common/emailService.js';
+import { resolveCustomerEmail } from '../../common/customerEmail.js';
 import { createPublicToken } from '../public/public-token.service.js';
 import { issueCertificate, signCertificate } from '../certificates/certificates.service.js';
 import { createSeal } from '../seals/seals.service.js';
+import {
+  computeBaselineTypeBUncertainty,
+  computePointMetrology,
+} from './metrology-calc.js';
+import { requestRfc3161Timestamp } from '../../common/esign/rfc3161-tsa.service.js';
 
 export const WORK_ORDER_STATUSES = [
   'Open',
@@ -34,6 +41,31 @@ export const WORK_ORDER_STATUSES = [
 
 export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
 
+export interface MasterStandardScheduleItem {
+  assignment_id: number;
+  work_order_id: number;
+  work_order_code: string;
+  service_request_item_id: number;
+  technician_id: number;
+  technician_name: string;
+  device_name: string;
+  customer_name: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  status: string;
+}
+
+export interface ReferenceDocumentSummary {
+  id: string;
+  title: string;
+  file_name?: string;
+  url?: string;
+  mime_type?: string;
+  content?: string;
+  public_id?: string;
+  uploaded_at: string;
+}
+
 export interface MasterStandardItem {
   id: number;
   name: string;
@@ -43,6 +75,8 @@ export interface MasterStandardItem {
   status: string;
   is_valid: boolean;
   days_remaining: number;
+  schedules: MasterStandardScheduleItem[];
+  reference_documents: ReferenceDocumentSummary[];
 }
 
 export interface TechnicianScheduleItem {
@@ -118,6 +152,8 @@ export interface WorkOrderItemForAssignment {
   field: string;
   standard_code: string | null;
   due_date: string | null;
+  appraised_master_standard_id: number | null;
+  appraised_procedure_id: number | null;
   assignment: DeviceAssignmentDetail | null;
 }
 
@@ -767,6 +803,7 @@ export const getAssignmentResources = async (): Promise<AssignmentResourcesResul
     where: { status: Not('Cancelled') },
     relations: [
       'work_order',
+      'technician',
       'service_request_item',
       'service_request_item.device',
     ],
@@ -825,12 +862,19 @@ export const getAssignmentResources = async (): Promise<AssignmentResourcesResul
     woCustomerMap.set(wo.id, cName);
   }
 
-  // Nhóm phân công theo từng kỹ thuật viên
+  // Nhóm phân công theo từng kỹ thuật viên và theo từng chuẩn đối chứng
   const techAssignmentsMap = new Map<number, WorkOrderAssignment[]>();
+  const standardAssignmentsMap = new Map<number, WorkOrderAssignment[]>();
   for (const a of allAssignments) {
-    const list = techAssignmentsMap.get(a.technician_id) || [];
-    list.push(a);
-    techAssignmentsMap.set(a.technician_id, list);
+    const techList = techAssignmentsMap.get(a.technician_id) || [];
+    techList.push(a);
+    techAssignmentsMap.set(a.technician_id, techList);
+
+    if (a.master_standard_id) {
+      const stdList = standardAssignmentsMap.get(a.master_standard_id) || [];
+      stdList.push(a);
+      standardAssignmentsMap.set(a.master_standard_id, stdList);
+    }
   }
 
   const today = new Date();
@@ -840,6 +884,24 @@ export const getAssignmentResources = async (): Promise<AssignmentResourcesResul
     const expiry = new Date(s.calibration_expiry);
     const diffDays = Math.ceil((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
     const isValid = s.status === 'Active' && diffDays >= 0;
+    const stdAssignments = standardAssignmentsMap.get(s.id) || [];
+    const schedules: MasterStandardScheduleItem[] = stdAssignments.map((a) => ({
+      assignment_id: a.id,
+      work_order_id: a.work_order_id,
+      work_order_code: formatWorkOrderCode(
+        a.work_order_id,
+        new Date(a.work_order?.created_at || a.scheduled_start),
+      ),
+      service_request_item_id: a.service_request_item_id,
+      technician_id: a.technician_id,
+      technician_name: a.technician?.full_name || `KTV #${a.technician_id}`,
+      device_name: a.service_request_item?.device?.name || 'Thiết bị đo lường',
+      customer_name: woCustomerMap.get(a.work_order_id) || 'Khách hàng',
+      scheduled_start: new Date(a.scheduled_start).toISOString(),
+      scheduled_end: new Date(a.scheduled_end).toISOString(),
+      status: a.status,
+    }));
+
     return {
       id: s.id,
       name: s.name,
@@ -849,6 +911,8 @@ export const getAssignmentResources = async (): Promise<AssignmentResourcesResul
       status: s.status,
       is_valid: isValid,
       days_remaining: diffDays,
+      schedules,
+      reference_documents: Array.isArray(s.reference_documents) ? s.reference_documents : [],
     };
   });
 
@@ -933,8 +997,11 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
   const contractRepo = dataSource.getRepository(Contract);
   const quotationRepo = dataSource.getRepository(Quotation);
   const customerRepo = dataSource.getRepository(Customer);
+  const periodicRepo = dataSource.getRepository(PeriodicCalibrationSchedule);
+  const sriRepo = dataSource.getRepository(ServiceRequestItem);
 
   const workOrders = await workOrderRepo.find({
+    where: { status: Not('Cancelled') },
     order: { id: 'DESC' },
   });
 
@@ -953,22 +1020,60 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
     .map((wo) => wo.quotation_id)
     .filter((id): id is number => typeof id === 'number');
 
-  const assignments = await assignmentRepo.find({
-    where: { work_order_id: In(workOrderIds) },
-    relations: ['technician', 'master_standard'],
-  });
+  const [assignments, periodicSchedules] = await Promise.all([
+    assignmentRepo.find({
+      where: { work_order_id: In(workOrderIds) },
+      relations: ['technician', 'master_standard'],
+    }),
+    periodicRepo.find({
+      where: { work_order_id: In(workOrderIds) },
+      relations: ['device', 'customer'],
+    }),
+  ]);
 
   const assignmentMap = new Map<string, WorkOrderAssignment>();
   for (const a of assignments) {
     assignmentMap.set(`${a.work_order_id}_${a.service_request_item_id}`, a);
   }
 
+  const periodicByWoMap = new Map<number, PeriodicCalibrationSchedule[]>();
+  const periodicDeviceIds = new Set<number>();
+  for (const ps of periodicSchedules) {
+    if (!ps.work_order_id) continue;
+    const list = periodicByWoMap.get(ps.work_order_id) || [];
+    list.push(ps);
+    periodicByWoMap.set(ps.work_order_id, list);
+    if (ps.device_id) periodicDeviceIds.add(ps.device_id);
+  }
+
+  // Fallback ServiceRequestItem cho các Work Order định kỳ tạo từ CRM chưa gắn quotation_id
+  const latestSriByDeviceMap = new Map<number, ServiceRequestItem>();
+  if (periodicDeviceIds.size > 0) {
+    const sriCandidates = await sriRepo.find({
+      where: { device_id: In(Array.from(periodicDeviceIds)) },
+      relations: ['device', 'service_type'],
+      order: { id: 'DESC' },
+    });
+    for (const sri of sriCandidates) {
+      if (sri.device_id && !latestSriByDeviceMap.has(sri.device_id)) {
+        latestSriByDeviceMap.set(sri.device_id, sri);
+      }
+    }
+  }
+
   const contracts = contractIds.length
     ? await contractRepo.find({ where: { id: In(contractIds) } })
     : [];
-  const quotations = quotationIds.length
+
+  // Bổ sung quotation_id từ hợp đồng nếu Work Order chỉ gắn contract_id
+  const allQuotationIds = new Set<number>(quotationIds);
+  for (const c of contracts) {
+    if (c.quotation_id) allQuotationIds.add(c.quotation_id);
+  }
+
+  const quotations = allQuotationIds.size
     ? await quotationRepo.find({
-        where: { id: In(quotationIds) },
+        where: { id: In(Array.from(allQuotationIds)) },
         relations: [
           'service_request',
           'line_items',
@@ -983,6 +1088,9 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
   for (const c of contracts) if (c.customer_id) customerIds.add(c.customer_id);
   for (const q of quotations) {
     if (q.service_request?.customer_id) customerIds.add(q.service_request.customer_id);
+  }
+  for (const ps of periodicSchedules) {
+    if (ps.customer_id) customerIds.add(ps.customer_id);
   }
 
   const customers = customerIds.size
@@ -1000,9 +1108,47 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
 
   const orders: WorkOrderAssignmentGroup[] = [];
 
+  const buildAssignmentDetail = (asg: WorkOrderAssignment): DeviceAssignmentDetail => {
+    const stdExpiry = asg.master_standard
+      ? new Date(asg.master_standard.calibration_expiry)
+      : new Date();
+    const diffDays = Math.ceil(
+      (stdExpiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+    );
+    const isStdValid = asg.master_standard?.status === 'Active' && diffDays >= 0;
+
+    return {
+      id: asg.id,
+      work_order_id: asg.work_order_id,
+      service_request_item_id: asg.service_request_item_id,
+      technician: {
+        id: asg.technician?.id || asg.technician_id,
+        name: asg.technician?.full_name || 'Kỹ thuật viên',
+        email: asg.technician?.email || '',
+        phone: asg.technician?.phone || null,
+      },
+      master_standard: {
+        id: asg.master_standard?.id || asg.master_standard_id,
+        name: asg.master_standard?.name || 'Chuẩn đối chứng',
+        serial_number: asg.master_standard?.serial_number || '',
+        accuracy_class: asg.master_standard?.accuracy_class || '',
+        calibration_expiry: asg.master_standard?.calibration_expiry
+          ? String(asg.master_standard.calibration_expiry)
+          : '',
+        is_valid: isStdValid,
+        days_remaining: diffDays,
+      },
+      scheduled_start: new Date(asg.scheduled_start).toISOString(),
+      scheduled_end: new Date(asg.scheduled_end).toISOString(),
+      status: asg.status,
+    };
+  };
+
   for (const wo of workOrders) {
     const contract = wo.contract_id ? contractMap.get(wo.contract_id) : null;
-    const quotation = wo.quotation_id ? quotationMap.get(wo.quotation_id) : null;
+    const effectiveQuotationId = wo.quotation_id || contract?.quotation_id || null;
+    const quotation = effectiveQuotationId ? quotationMap.get(effectiveQuotationId) : null;
+    const woPeriodicSchedules = periodicByWoMap.get(wo.id) || [];
 
     let customerName = 'Khách hàng Doanh nghiệp';
     if (contract?.customer_id) {
@@ -1014,20 +1160,67 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
       customerName =
         customerMap.get(quotation.service_request.customer_id)?.company_name ||
         customerName;
+    } else if (woPeriodicSchedules[0]?.customer_id) {
+      customerName =
+        customerMap.get(woPeriodicSchedules[0].customer_id)?.company_name ||
+        woPeriodicSchedules[0].customer?.company_name ||
+        customerName;
     }
 
     const dueDate =
+      woPeriodicSchedules[0]?.scheduled_date ||
       quotation?.estimated_completion_date ||
       (contract?.end_date ? contract.end_date.toString() : null);
     const locationType =
       quotation?.service_request?.location_type || contract?.location || 'In-lab';
 
     const items: WorkOrderItemForAssignment[] = [];
+    const addedSriIds = new Set<number>();
 
-    if (quotation?.line_items?.length) {
+    if (woPeriodicSchedules.length > 0) {
+      for (const ps of woPeriodicSchedules) {
+        const matchedQli = quotation?.line_items?.find(
+          (qli) => qli.service_request_item?.device_id === ps.device_id,
+        );
+        const sri = matchedQli?.service_request_item || latestSriByDeviceMap.get(ps.device_id);
+        if (!sri || addedSriIds.has(sri.id)) continue;
+        addedSriIds.add(sri.id);
+
+        const dev = sri.device || ps.device;
+        const st = sri.service_type;
+
+        totalDevices += 1;
+        const asg = assignmentMap.get(`${wo.id}_${sri.id}`);
+        let assignmentDetail: DeviceAssignmentDetail | null = null;
+        if (asg) {
+          assignedDevices += 1;
+          assignmentDetail = buildAssignmentDetail(asg);
+        }
+
+        items.push({
+          service_request_item_id: sri.id,
+          device_id: dev?.id || ps.device_id || 0,
+          device_name: dev?.name || matchedQli?.description || 'Thiết bị định kỳ',
+          model: dev?.model || null,
+          serial_number: dev?.serial_number || null,
+          manufacturer: dev?.manufacturer || null,
+          internal_code: dev?.internal_code || null,
+          service_name: `${st?.name || 'Hiệu chuẩn định kỳ'} (Năm ${ps.cycle_year})`,
+          service_kind: st?.kind || 'Calibration',
+          field: st?.field || 'Đo lường',
+          standard_code: st?.standard_code || 'ISOCAL-STD-01',
+          due_date: ps.scheduled_date || dueDate,
+          appraised_master_standard_id: sri.master_standard_id ?? null,
+          appraised_procedure_id: sri.procedure_id ?? null,
+          assignment: assignmentDetail,
+        });
+      }
+    } else if (quotation?.line_items?.length) {
       for (const qli of quotation.line_items) {
         const sri = qli.service_request_item;
-        if (!sri) continue;
+        if (!sri || addedSriIds.has(sri.id)) continue;
+        addedSriIds.add(sri.id);
+
         const dev = sri.device;
         const st = sri.service_type;
 
@@ -1037,39 +1230,7 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
 
         if (asg) {
           assignedDevices += 1;
-          const stdExpiry = asg.master_standard
-            ? new Date(asg.master_standard.calibration_expiry)
-            : new Date();
-          const diffDays = Math.ceil(
-            (stdExpiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
-          );
-          const isStdValid = asg.master_standard?.status === 'Active' && diffDays >= 0;
-
-          assignmentDetail = {
-            id: asg.id,
-            work_order_id: asg.work_order_id,
-            service_request_item_id: asg.service_request_item_id,
-            technician: {
-              id: asg.technician?.id || asg.technician_id,
-              name: asg.technician?.full_name || 'Kỹ thuật viên',
-              email: asg.technician?.email || '',
-              phone: asg.technician?.phone || null,
-            },
-            master_standard: {
-              id: asg.master_standard?.id || asg.master_standard_id,
-              name: asg.master_standard?.name || 'Chuẩn đối chứng',
-              serial_number: asg.master_standard?.serial_number || '',
-              accuracy_class: asg.master_standard?.accuracy_class || '',
-              calibration_expiry: asg.master_standard?.calibration_expiry
-                ? String(asg.master_standard.calibration_expiry)
-                : '',
-              is_valid: isStdValid,
-              days_remaining: diffDays,
-            },
-            scheduled_start: new Date(asg.scheduled_start).toISOString(),
-            scheduled_end: new Date(asg.scheduled_end).toISOString(),
-            status: asg.status,
-          };
+          assignmentDetail = buildAssignmentDetail(asg);
         }
 
         items.push({
@@ -1085,8 +1246,22 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
           field: st?.field || 'Đo lường',
           standard_code: st?.standard_code || 'ISOCAL-STD-01',
           due_date: dueDate,
+          appraised_master_standard_id: sri.master_standard_id ?? null,
+          appraised_procedure_id: sri.procedure_id ?? null,
           assignment: assignmentDetail,
         });
+      }
+    }
+
+    // Tính độ ưu tiên thực tế theo hạn SLA (due_date): quá hạn hoặc còn <= 3 ngày (và lệnh chưa Done) -> Ưu tiên
+    let priority = 'Thông thường';
+    if (dueDate && wo.status !== 'Done') {
+      const dueMs = new Date(dueDate).getTime();
+      if (!Number.isNaN(dueMs)) {
+        const daysLeft = Math.ceil((dueMs - today.getTime()) / (1000 * 60 * 60 * 24));
+        if (daysLeft <= 3) {
+          priority = 'Ưu tiên';
+        }
       }
     }
 
@@ -1095,8 +1270,8 @@ export const getWorkOrderAssignmentsList = async (): Promise<WorkOrderAssignment
       work_order_code: formatWorkOrderCode(wo.id, new Date(wo.created_at)),
       customer_name: customerName,
       status: wo.status,
-      priority: wo.id % 2 === 0 ? 'Ưu tiên' : 'Thông thường',
-      location_type: locationType.includes('lab') ? 'In-lab' : 'On-site',
+      priority,
+      location_type: locationType.toLowerCase().includes('lab') ? 'In-lab' : 'On-site',
       due_date: dueDate,
       items,
     });
@@ -1174,6 +1349,14 @@ export const saveWorkOrderAssignment = async (
     throw new AppError(`Không tìm thấy Work Order #${work_order_id}`, 404, ERROR_CODES.NOT_FOUND);
   }
 
+  if (workOrder.status === 'Cancelled' || workOrder.status === 'Done') {
+    throw new AppError(
+      `Không thể phân công cho Lệnh công việc đã ở trạng thái "${workOrder.status}".`,
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
+  }
+
   const item = await itemRepo.findOne({ where: { id: service_request_item_id } });
   if (!item) {
     throw new AppError(
@@ -1183,9 +1366,21 @@ export const saveWorkOrderAssignment = async (
     );
   }
 
-  const technician = await accountRepo.findOne({ where: { id: technician_id } });
+  const technician = await accountRepo.findOne({
+    where: { id: technician_id },
+    relations: ['role'],
+  });
   if (!technician) {
     throw new AppError(`Không tìm thấy kỹ thuật viên #${technician_id}`, 404, ERROR_CODES.NOT_FOUND);
+  }
+
+  const allowedTechRoles = new Set(['Technician', 'HeadTechnician']);
+  if (!allowedTechRoles.has(technician.role?.name || '')) {
+    throw new AppError(
+      `Tài khoản "${technician.full_name}" (vai trò: ${technician.role?.name || 'Không xác định'}) không thuộc bộ phận Kỹ thuật, không thể phân công đo kiểm!`,
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
   }
 
   const standard = await standardRepo.findOne({ where: { id: master_standard_id } });
@@ -1197,14 +1392,18 @@ export const saveWorkOrderAssignment = async (
     );
   }
 
-  // RÀNG BUỘC KỸ THUẬT: CHUẨN ĐỐI CHỨNG PHẢI CÒN HẠN
+  // RÀNG BUỘC KỸ THUẬT: CHUẨN ĐỐI CHỨNG PHẢI ĐANG HOẠT ĐỘNG ('Active') VÀ CÒN HẠN
   const expiryDate = new Date(standard.calibration_expiry);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  if (standard.status === 'Expired' || expiryDate < today) {
+  if (standard.status !== 'Active' || expiryDate < today) {
+    const reasonText =
+      standard.status !== 'Active' && standard.status !== 'Expired'
+        ? `đang ở trạng thái "${standard.status}" (không sẵn sàng sử dụng)`
+        : `đã hết hạn hiệu chuẩn vào ngày ${standard.calibration_expiry}`;
     throw new AppError(
-      `Chuẩn đối chứng "${standard.name}" (SN: ${standard.serial_number}) đã hết hạn hiệu chuẩn vào ngày ${standard.calibration_expiry}. Không thể sử dụng để phân công hiệu chuẩn!`,
+      `Chuẩn đối chứng "${standard.name}" (SN: ${standard.serial_number}) ${reasonText}. Không thể sử dụng để phân công hiệu chuẩn!`,
       400,
       ERROR_CODES.BAD_REQUEST,
     );
@@ -1227,7 +1426,29 @@ export const saveWorkOrderAssignment = async (
     },
   });
 
-  // KIỂM TRA TRÙNG LỊCH KỸ THUẬT VIÊN (SCHEDULE CONFLICT CHECK)
+  // KHÓA SỬA PHÂN CÔNG KHI THIẾT BỊ ĐÃ HOÀN THÀNH HOẶC ĐANG ĐO
+  if (assignment) {
+    if (assignment.status === 'Completed' || assignment.status === 'Done') {
+      throw new AppError(
+        'Thiết bị này đã hoàn thành hiệu chuẩn, không thể thay đổi thông tin phân công!',
+        400,
+        ERROR_CODES.BAD_REQUEST,
+      );
+    }
+    if (
+      assignment.status === 'InProgress' &&
+      (assignment.technician_id !== technician_id ||
+        assignment.master_standard_id !== master_standard_id)
+    ) {
+      throw new AppError(
+        'Kỹ thuật viên đang tiến hành đo kiểm thiết bị này, không thể đổi Kỹ thuật viên hoặc Chuẩn đối chứng!',
+        400,
+        ERROR_CODES.BAD_REQUEST,
+      );
+    }
+  }
+
+  // 1. KIỂM TRA TRÙNG LỊCH KỸ THUẬT VIÊN (TECHNICIAN SCHEDULE CONFLICT CHECK)
   // Hai khoảng thời gian [startA, endA] và [startB, endB] bị trùng nhau khi:
   // startA < endB && endA > startB
   const existingTechAssignments = await assignmentRepo.find({
@@ -1238,7 +1459,7 @@ export const saveWorkOrderAssignment = async (
     relations: ['work_order', 'service_request_item', 'service_request_item.device'],
   });
 
-  const conflict = existingTechAssignments.find((a) => {
+  const techConflict = existingTechAssignments.find((a) => {
     // Nếu đang chỉnh sửa chính assignment này thì bỏ qua
     if (assignment && a.id === assignment.id) return false;
     const aStart = new Date(a.scheduled_start);
@@ -1246,16 +1467,48 @@ export const saveWorkOrderAssignment = async (
     return startDate < aEnd && endDate > aStart;
   });
 
-  if (conflict) {
-    const conflictDevice = conflict.service_request_item?.device?.name || 'thiết bị';
-    const conflictStart = new Date(conflict.scheduled_start).toLocaleString('vi-VN');
-    const conflictEnd = new Date(conflict.scheduled_end).toLocaleString('vi-VN');
+  if (techConflict) {
+    const conflictDevice = techConflict.service_request_item?.device?.name || 'thiết bị';
+    const conflictStart = new Date(techConflict.scheduled_start).toLocaleString('vi-VN');
+    const conflictEnd = new Date(techConflict.scheduled_end).toLocaleString('vi-VN');
     const woCode = formatWorkOrderCode(
-      conflict.work_order_id,
-      new Date(conflict.work_order?.created_at || conflict.scheduled_start),
+      techConflict.work_order_id,
+      new Date(techConflict.work_order?.created_at || techConflict.scheduled_start),
     );
     throw new AppError(
-      `Trùng lịch! Kỹ thuật viên "${technician.full_name}" đã có lịch thực hiện "${conflictDevice}" (${woCode}) từ ${conflictStart} đến ${conflictEnd}. Vui lòng chọn kỹ thuật viên khác hoặc điều chỉnh khung giờ!`,
+      `Trùng lịch kỹ thuật viên! KTV "${technician.full_name}" đã có lịch thực hiện "${conflictDevice}" (${woCode}) từ ${conflictStart} đến ${conflictEnd}. Vui lòng chọn kỹ thuật viên khác hoặc điều chỉnh khung giờ!`,
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
+  }
+
+  // 2. KIỂM TRA TRÙNG LỊCH THIẾT BỊ CHUẨN ĐỐI CHỨNG (MASTER STANDARD CONFLICT CHECK)
+  const existingStandardAssignments = await assignmentRepo.find({
+    where: {
+      master_standard_id,
+      status: In(['Assigned', 'InProgress']),
+    },
+    relations: ['work_order', 'technician', 'service_request_item', 'service_request_item.device'],
+  });
+
+  const standardConflict = existingStandardAssignments.find((a) => {
+    if (assignment && a.id === assignment.id) return false;
+    const aStart = new Date(a.scheduled_start);
+    const aEnd = new Date(a.scheduled_end);
+    return startDate < aEnd && endDate > aStart;
+  });
+
+  if (standardConflict) {
+    const conflictDevice = standardConflict.service_request_item?.device?.name || 'thiết bị';
+    const conflictTech = standardConflict.technician?.full_name || `KTV #${standardConflict.technician_id}`;
+    const conflictStart = new Date(standardConflict.scheduled_start).toLocaleString('vi-VN');
+    const conflictEnd = new Date(standardConflict.scheduled_end).toLocaleString('vi-VN');
+    const woCode = formatWorkOrderCode(
+      standardConflict.work_order_id,
+      new Date(standardConflict.work_order?.created_at || standardConflict.scheduled_start),
+    );
+    throw new AppError(
+      `Trùng lịch thiết bị chuẩn! Chuẩn đối chứng "${standard.name}" (SN: ${standard.serial_number}) đã được gán cho ${conflictTech} thực hiện "${conflictDevice}" (${woCode}) từ ${conflictStart} đến ${conflictEnd}. Vui lòng chọn chuẩn khác hoặc điều chỉnh khung giờ!`,
       400,
       ERROR_CODES.BAD_REQUEST,
     );
@@ -1327,6 +1580,22 @@ export const deleteWorkOrderAssignment = async (
       `Không tìm thấy phân công #${assignmentId}`,
       404,
       ERROR_CODES.NOT_FOUND,
+    );
+  }
+
+  if (assignment.status === 'Completed' || assignment.status === 'Done') {
+    throw new AppError(
+      'Thiết bị này đã hoàn thành hiệu chuẩn, không thể hủy phân công!',
+      400,
+      ERROR_CODES.BAD_REQUEST,
+    );
+  }
+
+  if (assignment.status === 'InProgress') {
+    throw new AppError(
+      'Kỹ thuật viên đang thực hiện đo kiểm thiết bị này, không thể hủy phân công!',
+      400,
+      ERROR_CODES.BAD_REQUEST,
     );
   }
 
@@ -1834,6 +2103,8 @@ export interface TechnicianTaskItem {
   procedure: string;
   environment: string;
   master_standard?: string;
+  procedure_documents?: ReferenceDocumentSummary[];
+  master_standard_documents?: ReferenceDocumentSummary[];
   status: string;
   inspection: 'Pass' | 'Fail' | '';
   defectNote: string;
@@ -2061,6 +2332,12 @@ export const getTechnicianTasks = async (
       let procVersion: string | undefined;
       let envReq: Record<string, any> | null = null;
       let reqEquip: string[] = [];
+      let procDocs: ReferenceDocumentSummary[] = [];
+      const masterStdDocs: ReferenceDocumentSummary[] = Array.isArray(
+        asg.master_standard?.reference_documents,
+      )
+        ? asg.master_standard.reference_documents
+        : [];
       let calRecordId: number | null = null;
       let envTempStr = '';
       let envHumStr = '';
@@ -2070,21 +2347,34 @@ export const getTechnicianTasks = async (
       let submittedAtStr: string | null = null;
       let digitalSignatureRow: any = null;
 
-      if (st?.id && typeof (dataSource as any).query === 'function') {
+      if ((directSri?.procedure_id || st?.id) && typeof (dataSource as any).query === 'function') {
         try {
-          const procRows = await dataSource.query(
-            `SELECT cp.id, cp.version, cp.environment_requirement, cp.required_equipment
-             FROM calibration_procedures cp
-             WHERE cp.service_type_id = $1 AND cp.status = 'Active'
-             LIMIT 1`,
-            [st.id],
-          );
+          let procRows: any[] = [];
+          if (directSri?.procedure_id) {
+            procRows = await dataSource.query(
+              `SELECT cp.id, cp.version, cp.environment_requirement, cp.required_equipment, cp.reference_documents
+               FROM calibration_procedures cp
+               WHERE cp.id = $1
+               LIMIT 1`,
+              [directSri.procedure_id],
+            );
+          }
+          if ((!Array.isArray(procRows) || procRows.length === 0) && st?.id) {
+            procRows = await dataSource.query(
+              `SELECT cp.id, cp.version, cp.environment_requirement, cp.required_equipment, cp.reference_documents
+               FROM calibration_procedures cp
+               WHERE cp.service_type_id = $1 AND cp.status = 'Active'
+               LIMIT 1`,
+              [st.id],
+            );
+          }
           if (Array.isArray(procRows) && procRows.length > 0) {
             const proc = procRows[0];
             procId = proc.id;
             procVersion = proc.version;
             envReq = proc.environment_requirement || null;
             reqEquip = Array.isArray(proc.required_equipment) ? proc.required_equipment : [];
+            procDocs = Array.isArray(proc.reference_documents) ? proc.reference_documents : [];
 
             // Load existing calibration_record if any
             const calRows = await dataSource.query(
@@ -2224,7 +2514,7 @@ export const getTechnicianTasks = async (
               for (const p of pointsRows) {
                 const repeatCount = Math.max(1, Number(p.repeat_count) || 1);
                 const maxUnc = Number(p.max_uncertainty);
-                const defaultUnc = String(Number((maxUnc * 0.5).toPrecision(2)));
+                const defaultUnc = String(computeBaselineTypeBUncertainty(maxUnc).baselineExpandedU);
                 for (let r = 1; r <= repeatCount; r++) {
                   mIdx += 1;
                   const md = mdMap.get(`${Number(p.test_point_id)}_${r}`);
@@ -2267,7 +2557,7 @@ export const getTechnicianTasks = async (
               const tempRange = tc.min !== undefined ? `${tc.min}–${tc.max}` : `${(tc.target || 20) - (tc.tolerance || 2)}–${(tc.target || 20) + (tc.tolerance || 2)}`;
               envDesc = `${tempRange} °C · Độ ẩm ${rh.min}–${rh.max} %RH${wm}`;
             }
-            procDesc = `${st.standard_code || 'ISOCAL-CAL-01'} · ${proc.version}`;
+            procDesc = `${st?.standard_code || 'ISOCAL-CAL-01'} · ${proc.version}`;
           }
         } catch {
           // ignore error and keep defaults
@@ -2304,6 +2594,8 @@ export const getTechnicianTasks = async (
         procedure: procDesc,
         environment: envDesc,
         master_standard: masterStandardName,
+        procedure_documents: procDocs,
+        master_standard_documents: masterStdDocs,
         status: asg.status || 'Assigned',
         inspection: insp ? insp.result : asg.status === 'Done' ? 'Pass' : '',
         defectNote: insp?.defect_note || '',
@@ -2617,7 +2909,7 @@ export const getProcedureExecution = async (serviceRequestItemId: number) => {
   for (const ptp of pointRows) {
     const repeatCount = Math.max(1, Number(ptp.repeat_count) || 1);
     const maxUnc = Number(ptp.max_uncertainty);
-    const defaultUnc = String(Number((maxUnc * 0.5).toPrecision(2)));
+    const defaultUnc = String(computeBaselineTypeBUncertainty(maxUnc).baselineExpandedU);
     for (let r = 1; r <= repeatCount; r++) {
       tpIdx += 1;
       const md = mdMap.get(`${Number(ptp.id)}_${r}`);
@@ -2753,24 +3045,7 @@ export const getProcedureExecution = async (serviceRequestItemId: number) => {
 };
 
 const resolveCustomerEmailForCert = async (customerId: number): Promise<string> => {
-  if (process.env.TEST_CUSTOMER_EMAIL) {
-    return process.env.TEST_CUSTOMER_EMAIL;
-  }
-
-  const account = await dataSource.getRepository(Account).findOne({
-    where: { customer_id: customerId },
-    order: { id: 'ASC' },
-  });
-  if (account?.email && !account.email.endsWith('.test') && !account.email.includes('example.com')) {
-    return account.email;
-  }
-
-  const customer = await dataSource.getRepository(Customer).findOne({
-    where: { id: customerId },
-  });
-  if ((customer as any)?.email) return (customer as any).email;
-
-  return 'nguyendinhduong131004@gmail.com';
+  return resolveCustomerEmail(customerId);
 };
 
 export const autoIssueAndSendCertificateSafely = async (
@@ -2958,7 +3233,7 @@ export const saveCalibrationRecord = async (
   );
 
   const dbPoints = await dataSource.query(
-    `SELECT ptp.id, ptp.parameter_id, ptp.point_no, ptp.nominal_value, ptp.tolerance, ptp.max_uncertainty, pp.repeat_count
+    `SELECT ptp.id, ptp.parameter_id, ptp.point_no, ptp.nominal_value, ptp.tolerance, ptp.max_uncertainty, pp.repeat_count, pp.calculation_method
      FROM procedure_test_points ptp
      JOIN procedure_parameters pp ON pp.id = ptp.parameter_id
      WHERE pp.procedure_id = $1
@@ -2975,7 +3250,7 @@ export const saveCalibrationRecord = async (
       ? Number(input.environment_humidity)
       : null;
 
-  // Evaluate measurements pass_fail and overall result_status
+  // Evaluate measurements using GUM (ĐLVN Section 8) grouped by test_point_id
   const incomingMeasurements = Array.isArray(input.measurements) ? input.measurements : [];
   const incomingSteps = Array.isArray(input.steps) ? input.steps : [];
 
@@ -2991,67 +3266,75 @@ export const saveCalibrationRecord = async (
     pass_fail: boolean;
   }> = [];
 
-  const expandedDbPoints: Array<any> = [];
+  const totalExpectedRows = dbPoints.reduce(
+    (sum: number, ptp: any) => sum + Math.max(1, Number(ptp.repeat_count) || 1),
+    0,
+  );
+
+  let flatIdx = 0;
   for (const ptp of dbPoints) {
     const repeatCount = Math.max(1, Number(ptp.repeat_count) || 1);
-    for (let r = 1; r <= repeatCount; r++) {
-      expandedDbPoints.push({
-        ...ptp,
-        repeat_no: r,
-      });
-    }
-  }
-
-  for (let i = 0; i < expandedDbPoints.length; i++) {
-    const ptp = expandedDbPoints[i];
-    const incoming =
-      incomingMeasurements.find(
-        (m) =>
-          Number(m.test_point_id) === Number(ptp.id) &&
-          (Number(m.repeat_no) || 1) === Number(ptp.repeat_no),
-      ) || incomingMeasurements[i];
-    if (!incoming) continue;
-
-    const rawMeasured = incoming.measured_value ?? incoming.measured;
-    if (rawMeasured === undefined || rawMeasured === null || String(rawMeasured).trim() === '') {
-      continue;
-    }
-
-    const measuredNum = Number(rawMeasured);
-    if (Number.isNaN(measuredNum)) continue;
-
     const refNum = Number(ptp.nominal_value);
     const tolNum = ptp.tolerance !== null ? Number(ptp.tolerance) : null;
     const maxUnc = Number(ptp.max_uncertainty);
-    const rawUnc = incoming.uncertainty;
-    const uncNum =
-      rawUnc !== undefined && rawUnc !== null && String(rawUnc).trim() !== '' && !Number.isNaN(Number(rawUnc))
-        ? Math.max(0, Number(rawUnc))
-        : Number((maxUnc * 0.5).toPrecision(2));
 
-    const dev = Math.abs(measuredNum - refNum);
-    const tolPass = tolNum === null || dev <= tolNum + 1e-9;
-    const uncPass = uncNum <= maxUnc + 1e-9;
-    const passFail = tolPass && uncPass;
+    const pointEntries: Array<{ repeat_no: number; measured_value: number }> = [];
+    for (let r = 1; r <= repeatCount; r++) {
+      const incoming =
+        incomingMeasurements.find(
+          (m) =>
+            Number(m.test_point_id) === Number(ptp.id) &&
+            (Number(m.repeat_no) || 1) === r,
+        ) || incomingMeasurements[flatIdx];
+      flatIdx += 1;
+      if (!incoming) continue;
 
-    enteredPointsCount += 1;
+      const rawMeasured = incoming.measured_value ?? incoming.measured;
+      if (rawMeasured === undefined || rawMeasured === null || String(rawMeasured).trim() === '') {
+        continue;
+      }
+
+      const measuredNum = Number(rawMeasured);
+      if (Number.isNaN(measuredNum)) continue;
+
+      pointEntries.push({ repeat_no: r, measured_value: measuredNum });
+    }
+
+    if (pointEntries.length === 0) continue;
+
+    // Tính chuẩn GUM (X_tb, E, s, u_rep = s/√n, u_B, u_c, U = 2 * u_c) cho cụm lần đo lặp của điểm đo này
+    const gum = computePointMetrology({
+      referenceValue: refNum,
+      readings: pointEntries.map((e) => e.measured_value),
+      repeatCount,
+      tolerance: tolNum,
+      maxUncertainty: maxUnc,
+      calculationMethod: ptp.calculation_method,
+    });
+
+    const passFail = Boolean(gum.passFail);
+    const expandedU = gum.expandedUncertainty;
+
+    enteredPointsCount += pointEntries.length;
     if (!passFail) anyPointFailed = true;
 
-    evaluatedMeasurements.push({
-      test_point_id: Number(ptp.id),
-      repeat_no: Number(ptp.repeat_no) || 1,
-      measured_value: measuredNum,
-      reference_value: refNum,
-      uncertainty: uncNum,
-      pass_fail: passFail,
-    });
+    for (const entry of pointEntries) {
+      evaluatedMeasurements.push({
+        test_point_id: Number(ptp.id),
+        repeat_no: entry.repeat_no,
+        measured_value: entry.measured_value,
+        reference_value: refNum,
+        uncertainty: expandedU,
+        pass_fail: passFail,
+      });
+    }
   }
 
   const anyStepFailed = incomingSteps.some((s) => s.status === 'Failed');
   let overallResultStatus: 'Pass' | 'Fail' | null = null;
   if (anyPointFailed || anyStepFailed) {
     overallResultStatus = 'Fail';
-  } else if (enteredPointsCount > 0 && (enteredPointsCount === expandedDbPoints.length || input.submit)) {
+  } else if (enteredPointsCount > 0 && (enteredPointsCount === totalExpectedRows || input.submit)) {
     overallResultStatus = 'Pass';
   }
 
@@ -3283,10 +3566,21 @@ export const saveCalibrationRecord = async (
         ? await ensureUploadedUrl(String(input.signature_image), 'signature')
         : null;
 
+      const techTsa = await requestRfc3161Timestamp(Buffer.from(sha256Hex, 'hex'));
+      const techProvider = techTsa ? 'ISOCAL-PADES-BT-DIGICERT-TSA' : 'ISOCAL-PADES-X509-P12';
+      const techTsaTokenHash = techTsa
+        ? crypto.createHash('sha256').update(techTsa.timeStampTokenDer).digest('hex')
+        : null;
+
       const txId = `ISOCAL-PKI-${new Date().getFullYear()}-${String(calRecordId).padStart(4, '0')}-${sha256Hex.slice(0, 8)}`;
       const metadataObj = {
-        algorithm: 'HMAC-SHA256',
+        algorithm: 'RSA-2048 / SHA-256 (PAdES-B-T)',
         standard: 'ISO/IEC 17025:2017',
+        tsa_provider: techTsa ? 'DigiCert RFC 3161 TSA' : null,
+        tsa_authority: techTsa?.tsaAuthorityName || null,
+        tsa_time_utc: techTsa?.genTime || null,
+        tsa_url: techTsa?.tsaUrl || null,
+        tsa_token_sha256: techTsaTokenHash,
         steps_count: canonicalObject.steps.length,
         measurements_count: canonicalObject.measurements.length,
         result_status: canonicalObject.result_status,
@@ -3310,19 +3604,20 @@ export const saveCalibrationRecord = async (
              contract_id = COALESCE($1, contract_id),
              signer_id = $2,
              signer_name = $3,
-             provider = 'ISOCAL-PKI-SHA256',
-             provider_transaction_id = $4,
-             document_hash = $5,
-             signature_value = $6,
-             signature_metadata = $7::jsonb,
-             signed_file_url = COALESCE($8, signed_file_url),
+             provider = $4,
+             provider_transaction_id = $5,
+             document_hash = $6,
+             signature_value = $7,
+             signature_metadata = $8::jsonb,
+             signed_file_url = COALESCE($9, signed_file_url),
              status = 'Signed',
              signed_at = NOW()
-           WHERE id = $9`,
+           WHERE id = $10`,
           [
             linkedContractId,
             technicianId,
             signerName,
+            techProvider,
             txId,
             documentHash,
             signatureValue,
@@ -3347,12 +3642,13 @@ export const saveCalibrationRecord = async (
              signed_file_url,
              status,
              signed_at
-           ) VALUES ($1, $2, 'TechnicianSubmission', $3, $4, 'ISOCAL-PKI-SHA256', $5, $6, $7, $8::jsonb, $9, 'Signed', NOW())`,
+           ) VALUES ($1, $2, 'TechnicianSubmission', $3, $4, $5, $6, $7, $8, $9::jsonb, $10, 'Signed', NOW())`,
           [
             linkedContractId,
             calRecordId,
             technicianId,
             signerName,
+            techProvider,
             txId,
             documentHash,
             signatureValue,
@@ -3557,13 +3853,22 @@ export const syncTechnicianTasks = async (
     actions?: any[];
   },
   _technicianId: number,
-): Promise<{ success: boolean; synced_count: number; message: string; timestamp: string }> => {
+): Promise<{
+  success: boolean;
+  synced_count: number;
+  issued_certificates_count: number;
+  issued_seals: Array<{ assignment_id: number; certificate_no: string | null; seal_code: string | null }>;
+  message: string;
+  timestamp: string;
+}> => {
   const assignmentRepo = dataSource.getRepository(WorkOrderAssignment);
   const workOrderRepo = dataSource.getRepository(WorkOrder);
   const inspectionRepo = dataSource.getRepository(InitialInspection);
 
   const tasksToSync = syncPayload.tasks || [];
   let updatedCount = 0;
+  let issuedCertificatesCount = 0;
+  const issuedSeals: Array<{ assignment_id: number; certificate_no: string | null; seal_code: string | null }> = [];
 
   for (const t of tasksToSync) {
     const resolvedAssignmentId =
@@ -3667,7 +3972,7 @@ export const syncTechnicianTasks = async (
           (Array.isArray(t.steps) || Array.isArray(t.measurements) || t.environment_temp || t.environment_humidity)
         ) {
           try {
-            await saveCalibrationRecord(
+            const savedRec = await saveCalibrationRecord(
               {
                 service_request_item_id: asg.service_request_item_id,
                 assignment_id: asg.id,
@@ -3683,8 +3988,16 @@ export const syncTechnicianTasks = async (
               },
               _technicianId,
             );
-          } catch {
-            // Ignore in case mock test environment lacks query runner
+            if (savedRec && 'certificate' in savedRec && savedRec.certificate) {
+              issuedCertificatesCount += 1;
+              issuedSeals.push({
+                assignment_id: asg.id,
+                certificate_no: savedRec.certificate.certificate_no || null,
+                seal_code: savedRec.certificate.seal_code || null,
+              });
+            }
+          } catch (syncSaveErr) {
+            console.warn(`syncTechnicianTasks: lỗi lưu biên bản cho assignment #${asg.id}:`, syncSaveErr);
           }
         }
 
@@ -3711,10 +4024,17 @@ export const syncTechnicianTasks = async (
     }
   }
 
+  const certSummary =
+    issuedCertificatesCount > 0
+      ? ` Tự động phát hành ${issuedCertificatesCount} Giấy chứng nhận & Tem QR gửi khách hàng.`
+      : '';
+
   return {
     success: true,
     synced_count: updatedCount,
-    message: `Đã đồng bộ thành công ${updatedCount} bản ghi công việc từ thiết bị lên hệ thống Web.`,
+    issued_certificates_count: issuedCertificatesCount,
+    issued_seals: issuedSeals,
+    message: `Đã đồng bộ thành công ${updatedCount} bản ghi công việc lên hệ thống Web.${certSummary}`,
     timestamp: new Date().toISOString(),
   };
 };

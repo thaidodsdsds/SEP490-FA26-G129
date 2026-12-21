@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import StatusBadge from '../../../components/ui/StatusBadge.jsx';
 import Toast from '../../../components/ui/Toast.jsx';
 import { getCustomerDetailApi } from '../../../services/customer-service.js';
-import CustomerAccountModal from './CustomerAccountModal.jsx';
 import CustomerDeviceModal from './CustomerDeviceModal.jsx';
 import CustomerFormModal from './CustomerFormModal.jsx';
 import './sales-customers.css';
@@ -81,12 +80,11 @@ export default function SalesCustomerDetailPage() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
 
-  // Active tab: 'accounts' | 'devices' | 'contracts' | 'requests'
-  const [activeTab, setActiveTab] = useState('accounts');
+  // Active tab: 'devices' | 'contracts' | 'requests'
+  const [activeTab, setActiveTab] = useState('devices');
 
   // Modals
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isDeviceModalOpen, setIsDeviceModalOpen] = useState(false);
 
   const fetchDetail = useCallback(async () => {
@@ -221,16 +219,30 @@ export default function SalesCustomerDetailPage() {
           </div>
 
           <div className="sales-cust-info-item">
-            <span className="sales-cust-info-item__label">Người liên hệ chính</span>
+            <span className="sales-cust-info-item__label">Người liên hệ &amp; Email nhận tài liệu</span>
             <span className="sales-cust-info-item__val">
-              {accounts.length > 0 ? `${accounts[0].full_name} (${accounts[0].email})` : 'Chưa có tài khoản liên hệ'}
+              {customer.contact_email || accounts[0]?.email ? (
+                <>
+                  {customer.contact_name || accounts[0]?.full_name
+                    ? `${customer.contact_name || accounts[0]?.full_name} — `
+                    : ''}
+                  <a
+                    href={`mailto:${customer.contact_email || accounts[0]?.email}`}
+                    style={{ color: '#1a4ea6', textDecoration: 'none', fontWeight: 600 }}
+                  >
+                    {customer.contact_email || accounts[0]?.email}
+                  </a>
+                </>
+              ) : (
+                <span style={{ color: '#b45309' }}>Chưa cập nhật email nhận tài liệu</span>
+              )}
             </span>
           </div>
 
           <div className="sales-cust-info-item">
             <span className="sales-cust-info-item__label">Số điện thoại liên hệ</span>
             <span className="sales-cust-info-item__val">
-              {accounts.find((a) => a.phone)?.phone || '—'}
+              {customer.contact_phone || accounts.find((a) => a.phone)?.phone || '—'}
             </span>
           </div>
         </div>
@@ -238,18 +250,6 @@ export default function SalesCustomerDetailPage() {
 
       {/* Stats Summary Strip */}
       <div className="sales-cust-stats">
-        <div
-          className="sales-cust-stat-card"
-          style={{ cursor: 'pointer', border: activeTab === 'accounts' ? '2px solid #1a4ea6' : undefined }}
-          onClick={() => setActiveTab('accounts')}
-        >
-          <div className="sales-cust-stat-icon">👥</div>
-          <div className="sales-cust-stat-info">
-            <span className="sales-cust-stat-num">{accounts.length}</span>
-            <span className="sales-cust-stat-label">Tài khoản người dùng</span>
-          </div>
-        </div>
-
         <div
           className="sales-cust-stat-card"
           style={{ cursor: 'pointer', border: activeTab === 'devices' ? '2px solid #1a4ea6' : undefined }}
@@ -291,15 +291,6 @@ export default function SalesCustomerDetailPage() {
       <div className="sales-cust-tabs">
         <button
           type="button"
-          className={`sales-cust-tab${activeTab === 'accounts' ? ' active' : ''}`}
-          onClick={() => setActiveTab('accounts')}
-        >
-          <span>👥 Account người dùng</span>
-          <span className="sales-cust-tab-count">{accounts.length}</span>
-        </button>
-
-        <button
-          type="button"
           className={`sales-cust-tab${activeTab === 'devices' ? ' active' : ''}`}
           onClick={() => setActiveTab('devices')}
         >
@@ -326,92 +317,7 @@ export default function SalesCustomerDetailPage() {
         </button>
       </div>
 
-      {/* Tab 1: Account người dùng */}
-      {activeTab === 'accounts' && (
-        <div className="sales-cust-tab-content">
-          <div className="sales-cust-tab-header">
-            <div>
-              <h3 className="sales-cust-tab-title">Danh sách tài khoản người dùng của khách hàng</h3>
-              <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '0.82rem' }}>
-                Các cá nhân thuộc doanh nghiệp có quyền truy cập vào cổng thông tin ISOCAL Customer Portal.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="sales-cust-btn-primary"
-              onClick={() => setIsAccountModalOpen(true)}
-            >
-              ＋ Thêm tài khoản người dùng
-            </button>
-          </div>
-
-          {accounts.length === 0 ? (
-            <div className="sales-cust-empty">
-              <div className="sales-cust-empty-icon">👥</div>
-              <h4 className="sales-cust-empty-title">Chưa có tài khoản người dùng</h4>
-              <p className="sales-cust-empty-desc">
-                Tạo tài khoản đại diện để khách hàng có thể đăng nhập tra cứu chứng nhận và thiết bị.
-              </p>
-              <button
-                type="button"
-                className="sales-cust-btn-primary"
-                onClick={() => setIsAccountModalOpen(true)}
-              >
-                ＋ Thêm tài khoản người dùng
-              </button>
-            </div>
-          ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="sales-cust-table">
-                <thead>
-                  <tr>
-                    <th>Họ và tên</th>
-                    <th>Email đăng nhập</th>
-                    <th>Số điện thoại</th>
-                    <th>Vai trò</th>
-                    <th style={{ textAlign: 'center' }}>Bảo mật 2FA</th>
-                    <th style={{ textAlign: 'center' }}>Trạng thái tài khoản</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {accounts.map((acc) => (
-                    <tr key={acc.id}>
-                      <td style={{ fontWeight: 700, color: '#0f172a' }}>{acc.full_name}</td>
-                      <td>
-                        <a href={`mailto:${acc.email}`} style={{ color: '#1a4ea6', textDecoration: 'none' }}>
-                          {acc.email}
-                        </a>
-                      </td>
-                      <td style={{ color: '#475569' }}>{acc.phone || '—'}</td>
-                      <td>
-                        <span className="sales-cust-badge" style={{ background: '#e0edff', color: '#1a4ea6' }}>
-                          {acc.role || 'Customer'}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        {acc.is_2fa_enabled ? (
-                          <span style={{ color: '#16a34a', fontWeight: 600, fontSize: '0.8rem' }}>✓ Đã bật</span>
-                        ) : (
-                          <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Chưa bật</span>
-                        )}
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        {acc.failed_login_attempts >= 5 ? (
-                          <StatusBadge label="Tạm khóa" tone="danger" />
-                        ) : (
-                          <StatusBadge label="Bình thường" tone="success" />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Tab 2: Device */}
+      {/* Tab 1: Device */}
       {activeTab === 'devices' && (
         <div className="sales-cust-tab-content">
           <div className="sales-cust-tab-header">
@@ -711,13 +617,6 @@ export default function SalesCustomerDetailPage() {
         isOpen={isEditModalOpen}
         customer={customer}
         onClose={() => setIsEditModalOpen(false)}
-        onSuccess={handleActionSuccess}
-      />
-
-      <CustomerAccountModal
-        isOpen={isAccountModalOpen}
-        customerId={customer.id}
-        onClose={() => setIsAccountModalOpen(false)}
         onSuccess={handleActionSuccess}
       />
 

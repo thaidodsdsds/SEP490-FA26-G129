@@ -1,33 +1,35 @@
 import { Link } from 'react-router-dom';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 const STEPS = [
   {
     step: 1,
     title: 'Thông tin chung',
     subtitle: 'Loại DV & Điều kiện',
-    getPath: (id) => (id ? `/internal/head-of-tech/procedures/${id}/edit` : '/internal/head-of-tech/procedures/new'),
+    getPath: (base, id) => (id ? `${base}/${id}/edit` : `${base}/new`),
   },
   {
     step: 2,
     title: 'Bước thao tác',
     subtitle: 'Trình tự & Bằng chứng',
-    getPath: (id) => `/internal/head-of-tech/procedures/${id}/steps`,
+    getPath: (base, id) => `${base}/${id}/steps`,
   },
   {
     step: 3,
     title: 'Thông số & Điểm đo',
     subtitle: 'Dung sai & Công thức',
-    getPath: (id) => `/internal/head-of-tech/procedures/${id}/parameters`,
+    getPath: (base, id) => `${base}/${id}/parameters`,
   },
   {
     step: 4,
     title: 'Xem trước & Ban hành',
     subtitle: 'Biểu mẫu đo & Duyệt',
-    getPath: (id) => `/internal/head-of-tech/procedures/${id}/preview`,
+    getPath: (base, id) => `${base}/${id}/preview`,
   },
 ];
 
 function ProcedureStepTracker({ currentStep, procedureId }) {
+  const basePath = useProcedureBasePath();
   return (
     <div
       style={{
@@ -103,7 +105,7 @@ function ProcedureStepTracker({ currentStep, procedureId }) {
               <div>
                 {isAccessible && !isCurrent ? (
                   <Link
-                    to={s.getPath(procedureId)}
+                    to={s.getPath(basePath, procedureId)}
                     style={{
                       color: '#1e293b',
                       fontWeight: 600,

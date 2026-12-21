@@ -3,12 +3,24 @@ import { AppError } from '../../common/errors.js';
 import dataSource from '../../database/dataSource.js';
 import { MasterStandard } from '../../database/entities.js';
 
+export interface ReferenceDocumentItem {
+  id: string;
+  title: string;
+  file_name?: string;
+  url?: string;
+  mime_type?: string;
+  content?: string;
+  public_id?: string;
+  uploaded_at: string;
+}
+
 export interface CreateStandardInput {
   name: string;
   serial_number: string;
   accuracy_class?: string | null;
   calibration_expiry: string;
   status?: string;
+  reference_documents?: ReferenceDocumentItem[];
 }
 
 export interface StandardWithExpiryInfo {
@@ -21,7 +33,25 @@ export interface StandardWithExpiryInfo {
   is_expired: boolean;
   days_until_expiry: number;
   expiring_soon: boolean;
+  reference_documents: ReferenceDocumentItem[];
 }
+
+const sanitizeReferenceDocuments = (docs?: unknown): ReferenceDocumentItem[] => {
+  if (!Array.isArray(docs)) return [];
+  return docs
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+    .map((d, idx) => ({
+      id: typeof d.id === 'string' && d.id.trim() ? d.id.trim() : `doc_${Date.now()}_${idx}`,
+      title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : (typeof d.file_name === 'string' && d.file_name.trim() ? d.file_name.trim() : 'Tài liệu kỹ thuật'),
+      file_name: typeof d.file_name === 'string' ? d.file_name.trim() : undefined,
+      url: typeof d.url === 'string' ? d.url.trim() : undefined,
+      mime_type: typeof d.mime_type === 'string' ? d.mime_type.trim() : undefined,
+      content: typeof d.content === 'string' ? d.content : undefined,
+      public_id: typeof d.public_id === 'string' ? d.public_id.trim() : undefined,
+      uploaded_at: typeof d.uploaded_at === 'string' && d.uploaded_at.trim() ? d.uploaded_at : new Date().toISOString(),
+    }))
+    .filter((d) => Boolean(d.url || (d.content && d.content.trim())));
+};
 
 const computeExpiryInfo = (standard: MasterStandard): StandardWithExpiryInfo => {
   const expiryDate = new Date(standard.calibration_expiry);
@@ -44,6 +74,7 @@ const computeExpiryInfo = (standard: MasterStandard): StandardWithExpiryInfo => 
     is_expired: isExpired,
     days_until_expiry: daysUntil,
     expiring_soon: expiringSoon,
+    reference_documents: Array.isArray(standard.reference_documents) ? standard.reference_documents : [],
   };
 };
 
@@ -112,6 +143,7 @@ export const createMasterStandard = async (input: CreateStandardInput): Promise<
     accuracy_class: input.accuracy_class?.trim() || null,
     calibration_expiry: input.calibration_expiry,
     status: input.status || 'Active',
+    reference_documents: sanitizeReferenceDocuments(input.reference_documents),
   });
 
   const saved = await repo.save(newStandard);
@@ -141,6 +173,9 @@ export const updateMasterStandard = async (
   if (input.accuracy_class !== undefined) existing.accuracy_class = input.accuracy_class?.trim() || null;
   if (input.calibration_expiry) existing.calibration_expiry = input.calibration_expiry;
   if (input.status) existing.status = input.status;
+  if (input.reference_documents !== undefined) {
+    existing.reference_documents = sanitizeReferenceDocuments(input.reference_documents);
+  }
 
   const saved = await repo.save(existing);
   return computeExpiryInfo(saved);

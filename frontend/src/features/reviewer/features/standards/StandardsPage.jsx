@@ -7,6 +7,7 @@ import {
 import DataTable from '../../shared/DataTable.jsx';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
+import DocumentViewerModal from '../../../../components/ui/DocumentViewerModal.jsx';
 import StandardModal from './StandardModal.jsx';
 
 function StandardsPage() {
@@ -19,6 +20,7 @@ function StandardsPage() {
   const [feedbackType, setFeedbackType] = useState('success');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStandard, setEditingStandard] = useState(null);
+  const [viewerStandard, setViewerStandard] = useState(null);
 
   const fetchStandards = useCallback(async () => {
     setLoading(true);
@@ -52,6 +54,40 @@ function StandardsPage() {
       setFeedbackType('success');
     }
     await fetchStandards();
+  };
+
+  const handleToggleStandardStatus = async (row) => {
+    const isExpired = Boolean(row.is_expired || row.status === 'Expired');
+    if (isExpired) {
+      setFeedback(
+        `Chuẩn "${row.name}" đã hết hạn hiệu chuẩn — vui lòng bấm "Chỉnh sửa" để gia hạn ngày hiệu chuẩn mới trước khi kích hoạt lại.`,
+      );
+      setFeedbackType('error');
+      return;
+    }
+    const nextStatus = row.status === 'Active' ? 'Inactive' : 'Active';
+    const ok = window.confirm(
+      nextStatus === 'Inactive'
+        ? `Xác nhận TẠM NGỪNG (Inactive) chuẩn đối chứng "${row.name}" (${row.serial_number})?\n\nChuẩn tạm ngừng sẽ bị chặn không cho phân công kỹ thuật viên.`
+        : `Xác nhận KÍCH HOẠT (Active) chuẩn đối chứng "${row.name}" (${row.serial_number})?`,
+    );
+    if (!ok) return;
+
+    try {
+      await updateMasterStandardApi(row.id, { status: nextStatus });
+      setFeedback(
+        nextStatus === 'Inactive'
+          ? `Đã tạm ngừng (Inactive) chuẩn "${row.name}".`
+          : `Đã kích hoạt (Active) chuẩn "${row.name}".`,
+      );
+      setFeedbackType('success');
+      await fetchStandards();
+    } catch (err) {
+      setFeedback(
+        err?.response?.data?.error?.message || 'Không thể cập nhật trạng thái chuẩn đối chứng.',
+      );
+      setFeedbackType('error');
+    }
   };
 
   const expiredCount = standards.filter((s) => s.is_expired).length;
@@ -210,20 +246,84 @@ function StandardsPage() {
                 },
               },
               {
+                key: 'documents',
+                label: 'Tài liệu',
+                render: (row) => {
+                  const docs = Array.isArray(row.reference_documents) ? row.reference_documents : [];
+                  if (docs.length === 0) {
+                    return <span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Chưa gắn</span>;
+                  }
+                  return (
+                    <button
+                      onClick={() => setViewerStandard(row)}
+                      style={{
+                        background: '#eff6ff',
+                        color: '#1d4ed8',
+                        border: '1px solid #bfdbfe',
+                        borderRadius: '6px',
+                        padding: '4px 9px',
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                      type="button"
+                    >
+                      📄 Xem ({docs.length})
+                    </button>
+                  );
+                },
+              },
+              {
                 key: 'action',
                 label: 'Thao tác',
-                render: (row) => (
-                  <button
-                    className="small-action"
-                    onClick={() => {
-                      setEditingStandard(row);
-                      setModalOpen(true);
-                    }}
-                    type="button"
-                  >
-                    Chỉnh sửa
-                  </button>
-                ),
+                render: (row) => {
+                  const isExpired = Boolean(row.is_expired || row.status === 'Expired');
+                  const isActive = !isExpired && row.status === 'Active';
+                  return (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        className="small-action"
+                        onClick={() => {
+                          setEditingStandard(row);
+                          setModalOpen(true);
+                        }}
+                        type="button"
+                      >
+                        Chỉnh sửa
+                      </button>
+                      <button
+                        className="small-action"
+                        disabled={isExpired}
+                        onClick={() => handleToggleStandardStatus(row)}
+                        style={
+                          isExpired
+                            ? { opacity: 0.5, cursor: 'not-allowed' }
+                            : isActive
+                              ? {
+                                  borderColor: '#fca5a5',
+                                  color: '#b91c1c',
+                                  background: '#fef2f2',
+                                }
+                              : {
+                                  borderColor: '#86efac',
+                                  color: '#15803d',
+                                  background: '#f0fdf4',
+                                }
+                        }
+                        title={
+                          isExpired
+                            ? 'Chuẩn đã hết hạn — hãy bấm Chỉnh sửa để cập nhật ngày hết hạn hiệu chuẩn mới'
+                            : isActive
+                              ? 'Tạm ngừng sử dụng chuẩn này'
+                              : 'Kích hoạt lại chuẩn này'
+                        }
+                        type="button"
+                      >
+                        {isActive ? 'Tạm ngừng' : 'Kích hoạt'}
+                      </button>
+                    </div>
+                  );
+                },
               },
             ]}
             rows={standards}
@@ -245,6 +345,18 @@ function StandardsPage() {
           onSave={handleSaveStandard}
         />
       )}
+
+      <DocumentViewerModal
+        documents={viewerStandard?.reference_documents || []}
+        isOpen={Boolean(viewerStandard)}
+        onClose={() => setViewerStandard(null)}
+        subtitle={
+          viewerStandard
+            ? `SN: ${viewerStandard.serial_number} · Cấp chính xác: ${viewerStandard.accuracy_class || '—'}`
+            : ''
+        }
+        title={viewerStandard ? `Tài liệu chuẩn: ${viewerStandard.name}` : 'Tài liệu chuẩn'}
+      />
     </ReviewerPageShell>
   );
 }

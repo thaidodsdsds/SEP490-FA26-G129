@@ -38,13 +38,21 @@ export const getSingleMasterStandard: RequestHandler = async (req, res, next) =>
 
 export const postMasterStandard: RequestHandler = async (req, res, next) => {
   try {
-    const { name, serial_number, accuracy_class, calibration_expiry, status } = req.body ?? {};
+    const {
+      name,
+      serial_number,
+      accuracy_class,
+      calibration_expiry,
+      status,
+      reference_documents,
+    } = req.body ?? {};
     const created = await createMasterStandard({
       name,
       serial_number,
       accuracy_class,
       calibration_expiry,
       status,
+      reference_documents,
     });
     return res.status(201).json(buildSuccessResponse(created));
   } catch (error) {

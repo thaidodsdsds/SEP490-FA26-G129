@@ -110,6 +110,7 @@ const guessExtensionFromDataUri = (dataUri: string, fallbackName?: string): stri
   if (mime.includes('webp')) return '.webp';
   if (mime.includes('gif')) return '.gif';
   if (mime.includes('pdf')) return '.pdf';
+  if (mime.includes('text/plain')) return '.txt';
   if (mime.includes('word') || mime.includes('officedocument.wordprocessingml')) return '.docx';
   if (mime.includes('excel') || mime.includes('spreadsheetml')) return '.xlsx';
   return '.jpg';

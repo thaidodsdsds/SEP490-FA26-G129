@@ -7,12 +7,15 @@ import {
   updateProcedureApi,
 } from '../../../../services/procedure-service.js';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
+import ReferenceDocumentsEditor from '../../../../components/ui/ReferenceDocumentsEditor.jsx';
 import ProcedureStepTracker from './ProcedureStepTracker.jsx';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 function ProcedureHeaderPage() {
   const { id } = useParams();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
+  const basePath = useProcedureBasePath();
 
   const [serviceTypes, setServiceTypes] = useState([]);
   const [formData, setFormData] = useState({
@@ -22,6 +25,7 @@ function ProcedureHeaderPage() {
     humidity_range: '30 – 70 %RH',
     other_env: '',
     required_equipment: '',
+    reference_documents: [],
     effective_from: '',
   });
   const [loading, setLoading] = useState(isEditing);
@@ -45,6 +49,7 @@ function ProcedureHeaderPage() {
             humidity_range: proc.environment_requirement?.humidity || '30 – 70 %RH',
             other_env: proc.environment_requirement?.notes || '',
             required_equipment: proc.required_equipment?.description || '',
+            reference_documents: Array.isArray(proc.reference_documents) ? proc.reference_documents : [],
             effective_from: proc.effective_from || '',
           });
         })
@@ -78,6 +83,7 @@ function ProcedureHeaderPage() {
       required_equipment: {
         description: formData.required_equipment,
       },
+      reference_documents: formData.reference_documents,
       effective_from: formData.effective_from || null,
     };
 
@@ -85,10 +91,10 @@ function ProcedureHeaderPage() {
       if (isEditing) {
         await updateProcedureApi(id, payload);
         setFeedback('Đã cập nhật thông tin chung quy trình.');
-        navigate(`/internal/head-of-tech/procedures/${id}/steps`);
+        navigate(`${basePath}/${id}/steps`);
       } else {
         const created = await createProcedureApi(payload);
-        navigate(`/internal/head-of-tech/procedures/${created.id}/steps`);
+        navigate(`${basePath}/${created.id}/steps`);
       }
     } catch (err) {
       setError(err?.response?.data?.error?.message || err?.message || 'Có lỗi khi lưu quy trình.');
@@ -302,6 +308,20 @@ function ProcedureHeaderPage() {
                 </small>
               </div>
 
+              {/* Section 4: Văn bản tiêu chuẩn & Tài liệu tham chiếu */}
+              <div style={{ marginTop: 8 }}>
+                <ReferenceDocumentsEditor
+                  documents={formData.reference_documents}
+                  folder="procedures"
+                  onChange={(nextDocs) =>
+                    setFormData((prev) => ({ ...prev, reference_documents: nextDocs }))
+                  }
+                  subtitle="Đính kèm văn bản ĐLVN, SOP (PDF/Ảnh/TXT) hoặc nhập văn bản trích yếu để Trưởng phòng Kỹ thuật & KTV mở đọc trực tiếp."
+                  title="4. Văn bản tiêu chuẩn ĐLVN & Tài liệu hướng dẫn"
+                  viewerTitle="Tài liệu quy trình đo kiểm"
+                />
+              </div>
+
               {/* Action buttons */}
               <div
                 style={{
@@ -315,7 +335,7 @@ function ProcedureHeaderPage() {
               >
                 <button
                   className="button button-secondary"
-                  onClick={() => navigate('/internal/head-of-tech/procedures')}
+                  onClick={() => navigate(basePath)}
                   type="button"
                 >
                   ← Hủy & Quay lại

@@ -47,6 +47,15 @@ export class Customer {
   @Column({ type: 'varchar', length: 100 })
   industry!: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  contact_name!: string | null;
+
+  @Column({ type: 'varchar', length: 320, nullable: true })
+  contact_email!: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  contact_phone!: string | null;
+
   @ManyToOne(() => Account, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'assigned_sales_id' })
   assigned_sales!: Account | null;
@@ -361,6 +370,18 @@ export class CalibrationProcedure {
 
   @Column({ type: 'jsonb', nullable: true })
   required_equipment!: Record<string, unknown> | null;
+
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  reference_documents!: Array<{
+    id: string;
+    title: string;
+    file_name?: string;
+    url?: string;
+    mime_type?: string;
+    content?: string;
+    public_id?: string;
+    uploaded_at: string;
+  }>;
 
   @Column({ type: 'date', nullable: true })
   effective_from!: string | null;
@@ -1431,6 +1452,18 @@ export class MasterStandard {
 
   @Column({ type: 'varchar', length: 20, default: 'Active' })
   status!: string;
+
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  reference_documents!: Array<{
+    id: string;
+    title: string;
+    file_name?: string;
+    url?: string;
+    mime_type?: string;
+    content?: string;
+    public_id?: string;
+    uploaded_at: string;
+  }>;
 
   @OneToMany(() => WorkOrderAssignment, (assignment) => assignment.master_standard)
   assignments!: WorkOrderAssignment[];

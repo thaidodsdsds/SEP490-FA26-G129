@@ -20,11 +20,17 @@ import {
   TechnicianSignedDetailsCard,
 } from '../operations/TechnicianDigitalSignatureModal.jsx';
 import TechnicianInspectionConsentBox from '../operations/TechnicianInspectionConsentBox.jsx';
+import {
+  formatMetroNumber,
+  groupMeasurementsByPoint,
+} from '../operations/metrologyCalc.js';
+import { openSealPdfApi } from '../../services/seal-service.js';
+import apiClient from '../../services/api-client.js';
 import './mobile-technician.css';
 
-const getTasksCacheKey = (userId) => `isocal_tech_tasks_v4_u_${userId || 'guest'}`;
-const getQueueCacheKey = (userId) => `isocal_tech_queue_v4_u_${userId || 'guest'}`;
-const getLastSyncCacheKey = (userId) => `isocal_tech_last_sync_v4_u_${userId || 'guest'}`;
+const getTasksCacheKey = (userId) => `isocal_tech_tasks_v5_u_${userId || 'guest'}`;
+const getQueueCacheKey = (userId) => `isocal_tech_queue_v5_u_${userId || 'guest'}`;
+const getLastSyncCacheKey = (userId) => `isocal_tech_last_sync_v5_u_${userId || 'guest'}`;
 
 const inspectionCanProceed = (task) =>
   Boolean(
@@ -43,20 +49,6 @@ const isTaskReady = (task) =>
       task.steps.every((step) => step.done && (!step.evidence || step.file)) &&
       task.measurements.every((measurement) => measurement.measured !== ''),
   );
-
-const getDeviation = (measurement) => {
-  if (!measurement || measurement.measured === '' || measurement.measured === null) return null;
-  const dev = Number(measurement.measured) - Number(measurement.reference);
-  return Number.isNaN(dev) ? null : dev.toFixed(3);
-};
-
-const getVerificationHint = (measurement) => {
-  if (!measurement || measurement.measured === '' || measurement.measured === null) return null;
-  const tolerance = Number(String(measurement.tolerance || '').replace(/[^\d.-]/g, ''));
-  const deviation = Number(measurement.measured) - Number(measurement.reference);
-  if (Number.isNaN(deviation) || Number.isNaN(tolerance)) return null;
-  return Math.abs(deviation) <= tolerance ? 'Gợi ý đạt' : 'Cần xem xét';
-};
 
 function MobileTechnicianApp() {
   const navigate = useNavigate();
@@ -343,8 +335,20 @@ function MobileTechnicianApp() {
         queue: syncQueue,
       });
 
-      // Clear pending status
-      const updatedTasks = tasks.map((t) => ({ ...t, pendingSync: false }));
+      // Pull fresh tasks from server so newly auto-issued Certificate & QR Seal appear immediately on Mobile
+      let refreshedList = null;
+      try {
+        const remoteFresh = await getTechnicianTasksApi();
+        if (Array.isArray(remoteFresh)) {
+          refreshedList = remoteFresh
+            .filter((t) => t.id !== 'task-osc-sample-01')
+            .map((t) => ({ ...t, pendingSync: false }));
+        }
+      } catch {
+        // Fallback to clearing local pendingSync flag if pull fails
+      }
+
+      const updatedTasks = refreshedList || tasks.map((t) => ({ ...t, pendingSync: false }));
       saveTasks(updatedTasks);
 
       setSyncQueue([]);
@@ -368,6 +372,31 @@ function MobileTechnicianApp() {
       setToastMessage(err?.response?.data?.error?.message || 'Lỗi khi đồng bộ lên máy chủ. Dữ liệu vẫn được lưu an toàn trên máy.');
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handlePrintSeal = async (task) => {
+    if (!effectiveOnline) {
+      setToastMessage('⚠️ Cần có mạng để tải bản in Tem QR từ máy chủ.');
+      return;
+    }
+    try {
+      setToastMessage('⏳ Đang mở bản in Tem kiểm định (QR)...');
+      let sealId = task?.seal_id || task?.certificate?.seal_id;
+      if (!sealId && task?.certificate?.id) {
+        const res = await apiClient.get('/seals', { params: { limit: 30 } });
+        const seals = res.data?.data?.items || res.data?.data || [];
+        const matched = seals.find((s) => Number(s.certificate_id) === Number(task.certificate.id));
+        if (matched) sealId = matched.id;
+      }
+      if (sealId) {
+        await openSealPdfApi(sealId);
+        setToastMessage('✓ Đã mở Tem kiểm định/hiệu chuẩn mã QR.');
+      } else {
+        setToastMessage('Chưa tìm thấy Tem QR cho thiết bị này. Hãy bấm Đồng bộ lại.');
+      }
+    } catch (err) {
+      setToastMessage(err?.message || 'Không thể tải bản in Tem QR.');
     }
   };
 
@@ -755,6 +784,9 @@ function MobileTechnicianApp() {
               signatureProvider: sig?.provider || t.signatureProvider || 'ISOCAL-PKI-SHA256',
               signatureNote: sig?.signature_metadata?.note || t.signatureNote,
               digital_signature: sig,
+              certificate: saved.certificate || t.certificate || null,
+              seal_id: saved.certificate?.seal_id || t.seal_id || null,
+              seal_code: saved.certificate?.seal_code || t.seal_code || null,
               steps: saved.steps?.length ? saved.steps : t.steps,
               measurements: saved.test_points?.length ? saved.test_points : t.measurements,
               pendingSync: false,
@@ -771,7 +803,7 @@ function MobileTechnicianApp() {
 
       setToastMessage(
         submitFinal
-          ? '✓ Đã ký số điện tử (SHA-256) & lưu biên bản lên CSDL!'
+          ? '✓ Đã ký số (SHA-256), tự động phát hành Giấy chứng nhận & Tem QR gửi khách hàng!'
           : '✓ Đã lưu tiến độ quy trình kỹ thuật vào CSDL!',
       );
     } catch {
@@ -800,7 +832,7 @@ function MobileTechnicianApp() {
       ...selectedTask,
       signed: true,
       submitted: true,
-      review_status: 'Pending',
+      review_status: effectiveOnline ? 'Approved' : 'Pending',
       reject_reason: null,
       signedAt: nowIso,
       signedBy: signData.signerName || technicianName,
@@ -815,7 +847,7 @@ function MobileTechnicianApp() {
       setMobileSignModalOpen(false);
     } else {
       setMobileSignModalOpen(false);
-      setToastMessage('✓ Đã ký số và lưu ngoại tuyến trên điện thoại. Sẽ tự động gửi khi có mạng!');
+      setToastMessage('✓ Đã ký số ngoại tuyến! Khi có mạng bấm Đồng bộ, hệ thống sẽ tự động cấp Chứng nhận & Tem QR.');
     }
   };
 
@@ -844,6 +876,10 @@ function MobileTechnicianApp() {
 
   const selectedTask = tasks.find((t) => t.id === selectedId) || visibleTasks[0] || tasks[0];
   const isMobileTaskLocked = Boolean(selectedTask?.submitted && selectedTask?.review_status !== 'Rejected');
+  const groupedMobileMeasurements = useMemo(
+    () => groupMeasurementsByPoint(selectedTask?.measurements || []),
+    [selectedTask?.measurements],
+  );
   const pendingCount = tasks.filter((t) => t.pendingSync).length;
   const completedCount = tasks.filter((t) => t.submitted && t.review_status !== 'Rejected').length;
   const inProgressCount = tasks.filter((t) => (!t.submitted && t.inspection) || t.review_status === 'Rejected').length;
@@ -1900,11 +1936,13 @@ function MobileTechnicianApp() {
                   </div>
                 )}
 
-                {/* Step 3: Kết quả đo kiểm */}
+                {/* Step 3: Kết quả đo kiểm (Gom theo điểm đo & Tính GUM chuẩn ĐLVN) */}
                 {activeStepTab === 'measures' && (
                   <div className="mobile-section-box">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                      <h3 style={{ margin: 0 }}>Bước 3: Nhập số đọc đo kiểm</h3>
+                      <h3 style={{ margin: 0 }}>
+                        Bước 3: Nhập số đo ({groupedMobileMeasurements.length} điểm · {selectedTask.measurements.length} lần đọc)
+                      </h3>
                       <button
                         disabled={isMobileTaskLocked || isSavingRecord}
                         onClick={() => handleSaveProcedureProgress(false)}
@@ -1922,92 +1960,141 @@ function MobileTechnicianApp() {
                         {isSavingRecord ? '⏳...' : '💾 Lưu điểm đo'}
                       </button>
                     </div>
-                    <p>Hệ thống tự động tính sai số (&Delta; = Giá trị đo &minus; Chuẩn đối chứng) theo ISO 17025.</p>
+                    <p>
+                      Nhập đủ các lần đo lặp theo ĐLVN — hệ thống tự động tính trung bình (X̄), sai số (E), độ lệch chuẩn (s) và ĐKĐBĐ mở rộng U (k=2).
+                    </p>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      {selectedTask.measurements.map((m, idx) => {
-                        const dev = getDeviation(m);
-                        const hint = getVerificationHint(m);
+                      {groupedMobileMeasurements.map((group, idx) => {
+                        const { calc } = group;
+                        const signedErr =
+                          calc.errorValue === null
+                            ? '—'
+                            : `${calc.errorValue > 0 ? '+' : ''}${formatMetroNumber(calc.errorValue, 4)}`;
+                        const statusText =
+                          calc.enteredCount === 0
+                            ? null
+                            : !calc.isComplete
+                              ? `Thiếu ${calc.enteredCount}/${calc.repeatCount}`
+                              : calc.passFail
+                                ? '✓ Đạt'
+                                : calc.failReason === 'UNCERTAINTY'
+                                  ? '✕ Vượt U_max'
+                                  : '✕ Vượt MPE';
+                        const isFail = calc.isComplete && calc.passFail === false;
                         return (
                           <div
-                            key={m.id}
+                            key={group.key}
                             style={{
                               background: '#f8fafc',
-                              border: '1px solid #e2e8f0',
+                              border: `1px solid ${isFail ? '#fca5a5' : '#e2e8f0'}`,
                               borderRadius: '12px',
                               padding: '12px',
                             }}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                               <div>
                                 <strong style={{ fontSize: '0.82rem', color: '#0f172a' }}>
-                                  Điểm #{idx + 1}: {m.point}
+                                  Điểm #{idx + 1}: {group.point_label}
                                 </strong>
                                 <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '2px' }}>
-                                  Chuẩn: <strong>{m.reference} {m.unit}</strong> · Dung sai: {m.tolerance}
+                                  Chuẩn: <strong>{group.reference} {group.unit}</strong> · Lặp ×{group.repeat_count} · MPE: {group.tolerance || '—'}
                                 </div>
                               </div>
-                              {dev !== null && (
+                              {statusText && (
                                 <span
                                   style={{
-                                    background: hint === 'Cần xem xét' ? '#fef2f2' : '#f0fdf4',
-                                    color: hint === 'Cần xem xét' ? '#dc2626' : '#16a34a',
-                                    border: `1px solid ${hint === 'Cần xem xét' ? '#fecaca' : '#bbf7d0'}`,
+                                    background: isFail ? '#fef2f2' : !calc.isComplete ? '#fef3c7' : '#f0fdf4',
+                                    color: isFail ? '#dc2626' : !calc.isComplete ? '#92400e' : '#16a34a',
+                                    border: `1px solid ${isFail ? '#fecaca' : !calc.isComplete ? '#fde68a' : '#bbf7d0'}`,
                                     padding: '2px 8px',
                                     borderRadius: '8px',
                                     fontSize: '0.68rem',
                                     fontWeight: 800,
+                                    whiteSpace: 'nowrap',
                                   }}
                                 >
-                                  Δ = {dev} {m.unit}
+                                  {statusText}
                                 </span>
                               )}
                             </div>
 
-                            <div style={{ marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                              <div style={{ flex: 1, display: 'flex', border: '1.5px solid #cbd5e1', borderRadius: '8px', background: '#fff' }}>
-                                <input
-                                  disabled={isMobileTaskLocked}
-                                  inputMode="decimal"
-                                  onChange={(e) => handleMeasurementChange(m.id, e.target.value)}
-                                  placeholder="0.000"
-                                  step="any"
-                                  style={{
-                                    flex: 1,
-                                    border: 'none',
-                                    padding: '8px 10px',
-                                    fontSize: '1rem',
-                                    fontWeight: 700,
-                                    color: '#0f172a',
-                                    outline: 'none',
-                                  }}
-                                  type="number"
-                                  value={m.measured}
-                                />
-                                <span style={{ padding: '8px 10px', background: '#f1f5f9', fontSize: '0.75rem', fontWeight: 700, color: '#64748b' }}>
-                                  {m.unit}
+                            <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              {group.items.map((item, rIdx) => (
+                                <div key={item.id} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                  <span style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569', minWidth: '34px' }}>
+                                    {group.repeat_count > 1 ? `Lần ${item.repeat_no || rIdx + 1}` : 'Đo'}
+                                  </span>
+                                  <div style={{ flex: 1, display: 'flex', border: '1.5px solid #cbd5e1', borderRadius: '8px', background: '#fff' }}>
+                                    <input
+                                      disabled={isMobileTaskLocked}
+                                      inputMode="decimal"
+                                      onChange={(e) => handleMeasurementChange(item.id, e.target.value)}
+                                      placeholder={group.reference || '0.000'}
+                                      step="any"
+                                      style={{
+                                        flex: 1,
+                                        minWidth: 0,
+                                        border: 'none',
+                                        padding: '7px 9px',
+                                        fontSize: '0.92rem',
+                                        fontWeight: 700,
+                                        color: '#0f172a',
+                                        outline: 'none',
+                                      }}
+                                      type="number"
+                                      value={item.measured}
+                                    />
+                                    <span style={{ padding: '7px 8px', background: '#f1f5f9', fontSize: '0.72rem', fontWeight: 700, color: '#64748b' }}>
+                                      {group.unit}
+                                    </span>
+                                  </div>
+
+                                  {!isMobileTaskLocked && (
+                                    <div style={{ display: 'flex', gap: '4px' }}>
+                                      <button
+                                        onClick={() => adjustMeasurement(item.id, -0.01)}
+                                        style={{ padding: '7px 8px', background: '#e2e8f0', border: 'none', borderRadius: '6px', fontSize: '0.68rem', fontWeight: 700 }}
+                                        type="button"
+                                      >
+                                        -0.01
+                                      </button>
+                                      <button
+                                        onClick={() => adjustMeasurement(item.id, +0.01)}
+                                        style={{ padding: '7px 8px', background: '#e2e8f0', border: 'none', borderRadius: '6px', fontSize: '0.68rem', fontWeight: 700 }}
+                                        type="button"
+                                      >
+                                        +0.01
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+
+                            {calc.enteredCount > 0 && (
+                              <div
+                                style={{
+                                  marginTop: '8px',
+                                  paddingTop: '8px',
+                                  borderTop: '1px dashed #cbd5e1',
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  gap: '6px 12px',
+                                  fontSize: '0.7rem',
+                                  color: '#334155',
+                                }}
+                              >
+                                <span>X̄: <strong>{formatMetroNumber(calc.meanValue, 4)} {group.unit}</strong></span>
+                                <span>E: <strong>{signedErr} {group.unit}</strong></span>
+                                {calc.enteredCount >= 2 && (
+                                  <span>s: <strong>{formatMetroNumber(calc.stdDev, 4)}</strong></span>
+                                )}
+                                <span style={{ color: calc.uncPass === false ? '#dc2626' : '#1d4ed8' }}>
+                                  U (k=2): <strong>±{formatMetroNumber(calc.expandedUncertainty, 4)} {group.unit}</strong>
                                 </span>
                               </div>
-
-                              {!isMobileTaskLocked && (
-                                <div style={{ display: 'flex', gap: '4px' }}>
-                                  <button
-                                    onClick={() => adjustMeasurement(m.id, -0.01)}
-                                    style={{ padding: '8px 10px', background: '#e2e8f0', border: 'none', borderRadius: '6px', fontSize: '0.7rem', fontWeight: 700 }}
-                                    type="button"
-                                  >
-                                    -0.01
-                                  </button>
-                                  <button
-                                    onClick={() => adjustMeasurement(m.id, +0.01)}
-                                    style={{ padding: '8px 10px', background: '#e2e8f0', border: 'none', borderRadius: '6px', fontSize: '0.7rem', fontWeight: 700 }}
-                                    type="button"
-                                  >
-                                    +0.01
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            )}
                           </div>
                         );
                       })}
@@ -2033,11 +2120,13 @@ function MobileTechnicianApp() {
                   </div>
                 )}
 
-                {/* Step 4: Ký số điện tử */}
+                {/* Step 4: Ký số điện tử & Tự động cấp Chứng nhận / Tem QR */}
                 {activeStepTab === 'sign' && (
                   <div className="mobile-section-box">
-                    <h3>Bước 4: Ký số điện tử biên bản đo</h3>
-                    <p>Xác nhận tính chính xác của số liệu và đính kèm chứng thư số nội bộ KTV (SHA-256).</p>
+                    <h3>Bước 4: Ký số điện tử &amp; Cấp Chứng nhận / Tem QR</h3>
+                    <p>
+                      Sau khi ký số (SHA-256), hệ thống tự động phát hành Giấy chứng nhận điện tử, sinh Tem mã QR và gửi email trả kết quả cho khách hàng (hoặc tự động cấp ngay khi bấm Đồng bộ nếu đang Offline).
+                    </p>
 
                     <div
                       style={{
@@ -2053,11 +2142,16 @@ function MobileTechnicianApp() {
                     >
                       <div>• <strong>Kỹ thuật viên:</strong> {technicianName} ({technicianIdStr})</div>
                       <div>• <strong>Thiết bị:</strong> {selectedTask.device} ({selectedTask.model})</div>
-                      <div>• <strong>Tiến độ:</strong> {selectedTask.steps.filter((s) => s.done).length}/{selectedTask.steps.length} bước · {selectedTask.measurements.filter((m) => m.measured !== '').length}/{selectedTask.measurements.length} điểm đo</div>
+                      <div>
+                        • <strong>Tiến độ:</strong> {selectedTask.steps.filter((s) => s.done).length}/{selectedTask.steps.length} bước ·{' '}
+                        {selectedTask.measurements.filter((m) => m.measured !== '').length}/{selectedTask.measurements.length} lần đo
+                      </div>
                       <div>
                         • <strong>Trạng thái mạng:</strong>{' '}
                         <span style={{ color: effectiveOnline ? '#16a34a' : '#d97706', fontWeight: 700 }}>
-                          {effectiveOnline ? 'Online (Đồng bộ ngay lên Web)' : 'Offline (Lưu trữ ngoại tuyến trên App)'}
+                          {effectiveOnline
+                            ? 'Online (Ký xong tự động phát hành Chứng nhận & Tem QR)'
+                            : 'Offline (Ký lưu trên máy — tự động cấp Tem QR khi Đồng bộ)'}
                         </span>
                       </div>
                     </div>
@@ -2071,9 +2165,74 @@ function MobileTechnicianApp() {
                       {selectedTask.review_status === 'Rejected'
                         ? '✍ KÝ SỐ & NỘP LẠI (ĐO LẠI)'
                         : isMobileTaskLocked
-                          ? '✓ ĐÃ KÝ SỐ VÀ TRÌNH PHÊ DUYỆT'
-                          : '✍ MỞ KHUNG KÝ SỐ ĐIỆN TỬ & HOÀN TẤT'}
+                          ? selectedTask.pendingSync
+                            ? '⏳ ĐÃ KÝ NGOẠI TUYẾN — CHỜ ĐỒNG BỘ ĐỂ CẤP TEM'
+                            : '✓ ĐÃ KÝ SỐ & PHÁT HÀNH CHỨNG NHẬN / TEM QR'
+                          : '✍ MỞ KHUNG KÝ SỐ & PHÁT HÀNH KẾT QUẢ'}
                     </button>
+
+                    {isMobileTaskLocked && !selectedTask.pendingSync && (
+                      <div
+                        style={{
+                          marginTop: '12px',
+                          background: '#f0fdf4',
+                          border: '1px solid #86efac',
+                          borderRadius: '12px',
+                          padding: '12px',
+                          fontSize: '0.75rem',
+                          color: '#166534',
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, marginBottom: '4px' }}>
+                          ✓ Đã tự động phát hành Giấy chứng nhận &amp; Tem QR
+                        </div>
+                        {selectedTask.certificate?.certificate_no && (
+                          <div>• Số GCN: <strong>{selectedTask.certificate.certificate_no}</strong></div>
+                        )}
+                        {(selectedTask.seal_code || selectedTask.certificate?.seal_code) && (
+                          <div>• Mã Tem QR: <strong>{selectedTask.seal_code || selectedTask.certificate?.seal_code}</strong></div>
+                        )}
+                        <button
+                          onClick={() => handlePrintSeal(selectedTask)}
+                          style={{
+                            marginTop: '10px',
+                            width: '100%',
+                            padding: '9px 12px',
+                            borderRadius: '8px',
+                            border: 'none',
+                            background: '#059669',
+                            color: '#ffffff',
+                            fontWeight: 700,
+                            fontSize: '0.78rem',
+                            cursor: 'pointer',
+                          }}
+                          type="button"
+                        >
+                          🏷️ Xem / In Tem kiểm định (Mã QR)
+                        </button>
+                      </div>
+                    )}
+
+                    {isMobileTaskLocked && selectedTask.pendingSync && (
+                      <button
+                        onClick={() => setActiveTab('sync')}
+                        style={{
+                          marginTop: '10px',
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #f59e0b',
+                          background: '#fffbeb',
+                          color: '#b45309',
+                          fontWeight: 700,
+                          fontSize: '0.76rem',
+                          cursor: 'pointer',
+                        }}
+                        type="button"
+                      >
+                        ⟳ Sang tab Đồng bộ để đẩy lên Web &amp; nhận Tem QR
+                      </button>
+                    )}
 
                     <TechnicianSignedDetailsCard
                       currentUserName={technicianName}

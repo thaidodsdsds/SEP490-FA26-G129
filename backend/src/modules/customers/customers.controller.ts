@@ -31,7 +31,7 @@ const getAuthUserContext = (req: { user?: unknown }) => {
     role,
     normalizedRole,
     isSalesStaff: normalizedRole === 'sales',
-    isHeadSalesOrAdmin: ['headsales', 'admin', 'ceo'].includes(normalizedRole),
+    isHeadSalesOrAdmin: ['headsales', 'headofsales', 'admin', 'ceo'].includes(normalizedRole),
   };
 };
 
@@ -118,12 +118,25 @@ export const getCustomerDetailHandler: RequestHandler = async (req, res, next) =
  */
 export const createCustomerHandler: RequestHandler = async (req, res, next) => {
   try {
-    const { userId, isSalesStaff } = getAuthUserContext(req);
+    const { userId, isHeadSalesOrAdmin } = getAuthUserContext(req);
+    if (!isHeadSalesOrAdmin) {
+      return next(
+        new AppError(
+          'Chỉ Trưởng phòng Kinh doanh (Head of Sales) mới có quyền tạo mới hồ sơ khách hàng.',
+          403,
+          ERROR_CODES.FORBIDDEN,
+        ),
+      );
+    }
+
     const {
       company_name,
       tax_code,
       address,
       industry,
+      contact_name,
+      contact_email,
+      contact_phone,
       assigned_sales_id,
       contact_person,
     } = req.body ?? {};
@@ -146,6 +159,10 @@ export const createCustomerHandler: RequestHandler = async (req, res, next) => {
       );
     }
 
+    const rawContactEmail =
+      (typeof contact_email === 'string' ? contact_email.trim() : '') ||
+      (typeof contact_person?.email === 'string' ? contact_person.email.trim() : '');
+
     const parsedAssignedSalesId =
       assigned_sales_id !== undefined && assigned_sales_id !== null && assigned_sales_id !== ''
         ? Number(assigned_sales_id)
@@ -156,11 +173,13 @@ export const createCustomerHandler: RequestHandler = async (req, res, next) => {
       tax_code: typeof tax_code === 'string' ? tax_code : null,
       address,
       industry,
-      assigned_sales_id: isSalesStaff
-        ? (userId ?? null)
-        : (Number.isInteger(parsedAssignedSalesId) && Number(parsedAssignedSalesId) > 0
-            ? Number(parsedAssignedSalesId)
-            : null),
+      contact_name: typeof contact_name === 'string' ? contact_name : null,
+      contact_email: rawContactEmail || null,
+      contact_phone: typeof contact_phone === 'string' ? contact_phone : null,
+      assigned_sales_id:
+        Number.isInteger(parsedAssignedSalesId) && Number(parsedAssignedSalesId) > 0
+          ? Number(parsedAssignedSalesId)
+          : null,
       assigned_by: userId ?? null,
       contact_person,
     });
@@ -176,6 +195,7 @@ export const createCustomerHandler: RequestHandler = async (req, res, next) => {
  */
 export const updateCustomerHandler: RequestHandler = async (req, res, next) => {
   try {
+    const { isHeadSalesOrAdmin } = getAuthUserContext(req);
     const customerId = Number(req.params.customerId);
 
     if (!Number.isInteger(customerId) || customerId <= 0) {
@@ -184,7 +204,15 @@ export const updateCustomerHandler: RequestHandler = async (req, res, next) => {
       );
     }
 
-    const { company_name, tax_code, address, industry } = req.body ?? {};
+    const {
+      company_name,
+      tax_code,
+      address,
+      industry,
+      contact_name,
+      contact_email,
+      contact_phone,
+    } = req.body ?? {};
 
     if (!company_name || typeof company_name !== 'string' || !company_name.trim()) {
       return next(
@@ -209,6 +237,10 @@ export const updateCustomerHandler: RequestHandler = async (req, res, next) => {
       tax_code: typeof tax_code === 'string' ? tax_code : null,
       address,
       industry,
+      contact_name: typeof contact_name === 'string' ? contact_name : undefined,
+      contact_email: typeof contact_email === 'string' ? contact_email : undefined,
+      contact_phone: typeof contact_phone === 'string' ? contact_phone : undefined,
+      allow_update_contact_email: isHeadSalesOrAdmin,
     });
 
     return res.status(200).json(buildSuccessResponse(updated));

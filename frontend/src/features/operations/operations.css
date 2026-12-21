@@ -2939,3 +2939,203 @@
 }
 
 
+
+/* ─── Grouped Multi-Repeat Measurements & GUM Uncertainty Budget (ĐLVN Section 8) ─── */
+.gum-formula-box {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-size: 0.78rem;
+  color: #1e293b;
+}
+
+.gum-formula-title {
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+}
+
+.gum-formula-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 6px 16px;
+  line-height: 1.45;
+}
+
+.measurement-table-grouped td {
+  vertical-align: middle;
+}
+
+.metro-sub-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.metro-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.metro-pill-repeat {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.metro-pill-method {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+
+.repeat-inputs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.repeat-input-cell {
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.repeat-input-cell:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.repeat-tag {
+  padding: 5px 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 700;
+  border-right: 1px solid #e2e8f0;
+  user-select: none;
+}
+
+.repeat-input-cell input {
+  width: 72px;
+  padding: 5px 6px;
+  border: none;
+  outline: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #0f172a;
+  background: transparent;
+}
+
+.repeat-input-cell input:disabled {
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.metro-meta-line {
+  font-size: 0.7rem;
+  color: #64748b;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.gum-u-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.gum-u-button:hover {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.gum-u-button.gum-u-fail {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.gum-u-chevron {
+  font-size: 0.6rem;
+  color: #64748b;
+  margin-left: 2px;
+}
+
+.evaluation-pending {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.gum-breakdown-row td {
+  background: #f8fafc !important;
+  padding: 8px 12px !important;
+}
+
+.gum-breakdown-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px dashed #94a3b8;
+  font-size: 0.76rem;
+}
+
+.gum-breakdown-header {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: #334155;
+}
+
+.gum-breakdown-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: #1e293b;
+}
+
+.gum-final-u {
+  color: #1d4ed8;
+}
+
+.mobile-repeat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-gum-summary {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 0.75rem;
+  color: #334155;
+}

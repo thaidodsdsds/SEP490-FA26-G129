@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Modal from '../../shared/Modal.jsx';
+import ReferenceDocumentsEditor from '../../../../components/ui/ReferenceDocumentsEditor.jsx';
 
 function StandardModal({ standard, onClose, onSave }) {
   const [formData, setFormData] = useState({
@@ -8,6 +9,7 @@ function StandardModal({ standard, onClose, onSave }) {
     accuracy_class: standard?.accuracy_class || standard?.accuracy || '',
     calibration_expiry: standard?.calibration_expiry ? standard.calibration_expiry.slice(0, 10) : '2027-10-21',
     status: standard?.status || 'Active',
+    reference_documents: Array.isArray(standard?.reference_documents) ? standard.reference_documents : [],
   });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -41,6 +43,7 @@ function StandardModal({ standard, onClose, onSave }) {
         accuracy_class: formData.accuracy_class.trim() || null,
         calibration_expiry: formData.calibration_expiry,
         status: formData.status,
+        reference_documents: formData.reference_documents,
       });
       onClose();
     } catch (err) {
@@ -111,6 +114,19 @@ function StandardModal({ standard, onClose, onSave }) {
               <option value="Expired">Expired (Đã hết hạn)</option>
             </select>
           </label>
+        </div>
+
+        <div style={{ marginTop: 12 }}>
+          <ReferenceDocumentsEditor
+            documents={formData.reference_documents}
+            folder="master-standards"
+            onChange={(nextDocs) =>
+              setFormData((prev) => ({ ...prev, reference_documents: nextDocs }))
+            }
+            subtitle="Đính kèm Giấy chứng nhận hiệu chuẩn chuẩn (VMI/QUATEST), Datasheet cấp chính xác hoặc văn bản hướng dẫn sử dụng (PDF/Ảnh/Văn bản — chỉ xem trực tiếp)."
+            title="Tài liệu kỹ thuật & Chứng nhận chuẩn"
+            viewerTitle={`Tài liệu chuẩn: ${formData.name || 'Chuẩn đối chứng'}`}
+          />
         </div>
 
         <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: 6, fontSize: '0.85rem', color: '#475569', marginTop: 8 }}>

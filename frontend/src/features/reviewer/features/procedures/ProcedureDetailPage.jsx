@@ -2,20 +2,28 @@ import { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   cloneProcedureApi,
+  deactivateProcedureApi,
   getProcedureDetailApi,
   getProceduresApi,
+  publishProcedureApi,
+  updateProcedureDocumentsApi,
 } from '../../../../services/procedure-service.js';
+import ReferenceDocumentsEditor from '../../../../components/ui/ReferenceDocumentsEditor.jsx';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 function ProcedureDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const basePath = useProcedureBasePath();
 
   const [procedure, setProcedure] = useState(null);
   const [historyVersions, setHistoryVersions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [cloning, setCloning] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
+  const [savingDocs, setSavingDocs] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
@@ -43,11 +51,59 @@ function ProcedureDetailPage() {
     setCloning(true);
     try {
       const cloned = await cloneProcedureApi(id);
-      navigate(`/internal/head-of-tech/procedures/${cloned.id}/edit`);
+      navigate(`${basePath}/${cloned.id}/edit`);
     } catch (err) {
       setError(err?.response?.data?.error?.message || err?.message || 'Lỗi khi nhân bản quy trình.');
     } finally {
       setCloning(false);
+    }
+  };
+
+  const handleToggleProcedureStatus = async () => {
+    if (!procedure) return;
+    const isCurrentlyActive = procedure.status === 'Active';
+    const ok = window.confirm(
+      isCurrentlyActive
+        ? `Xác nhận NGỪNG ÁP DỤNG (Deactive -> Obsolete) quy trình ${procedure.version}?`
+        : `Xác nhận KÍCH HOẠT (Active) quy trình ${procedure.version}? Phiên bản Active hiện tại (nếu có) của cùng loại dịch vụ sẽ tự chuyển sang Obsolete.`,
+    );
+    if (!ok) return;
+
+    setTogglingStatus(true);
+    setError('');
+    try {
+      if (isCurrentlyActive) {
+        await deactivateProcedureApi(id);
+        setFeedback(`Đã ngừng áp dụng (Obsolete) phiên bản ${procedure.version}.`);
+      } else {
+        await publishProcedureApi(id);
+        setFeedback(`Đã kích hoạt phiên bản ${procedure.version} sang trạng thái Active.`);
+      }
+      await loadData();
+    } catch (err) {
+      setError(
+        err?.response?.data?.error?.message || err?.message || 'Không thể cập nhật trạng thái quy trình.',
+      );
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
+
+  const handleUpdateDocuments = async (nextDocs) => {
+    setSavingDocs(true);
+    setError('');
+    try {
+      const updated = await updateProcedureDocumentsApi(id, nextDocs);
+      setProcedure(updated);
+      setFeedback('Đã cập nhật tài liệu tham chiếu của quy trình thành công.');
+    } catch (err) {
+      setError(
+        err?.response?.data?.error?.message ||
+          err?.message ||
+          'Không thể cập nhật tài liệu đính kèm của quy trình.',
+      );
+    } finally {
+      setSavingDocs(false);
     }
   };
 
@@ -161,25 +217,65 @@ function ProcedureDetailPage() {
                     </div>
                   </div>
 
-                  {isDraft && (
-                    <Link
-                      to={`/internal/head-of-tech/procedures/${id}/edit`}
-                      style={{
-                        padding: '8px 16px',
-                        borderRadius: 8,
-                        background: '#2563eb',
-                        color: '#ffffff',
-                        fontWeight: 600,
-                        fontSize: '0.84rem',
-                        textDecoration: 'none',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      ✎ Mở Wizard chỉnh sửa →
-                    </Link>
-                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {isDraft && (
+                      <Link
+                        to={`${basePath}/${id}/edit`}
+                        style={{
+                          padding: '8px 16px',
+                          borderRadius: 8,
+                          background: '#2563eb',
+                          color: '#ffffff',
+                          fontWeight: 600,
+                          fontSize: '0.84rem',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        ✎ Mở Wizard chỉnh sửa →
+                      </Link>
+                    )}
+                    {isActive && (
+                      <button
+                        disabled={togglingStatus}
+                        onClick={handleToggleProcedureStatus}
+                        style={{
+                          padding: '8px 14px',
+                          borderRadius: 8,
+                          border: '1px solid #fca5a5',
+                          background: '#fef2f2',
+                          color: '#b91c1c',
+                          fontWeight: 600,
+                          fontSize: '0.84rem',
+                          cursor: togglingStatus ? 'not-allowed' : 'pointer',
+                        }}
+                        type="button"
+                      >
+                        {togglingStatus ? 'Đang xử lý...' : 'Ngừng áp dụng (Deactive)'}
+                      </button>
+                    )}
+                    {procedure.status === 'Obsolete' && (
+                      <button
+                        disabled={togglingStatus}
+                        onClick={handleToggleProcedureStatus}
+                        style={{
+                          padding: '8px 14px',
+                          borderRadius: 8,
+                          border: '1px solid #86efac',
+                          background: '#f0fdf4',
+                          color: '#15803d',
+                          fontWeight: 600,
+                          fontSize: '0.84rem',
+                          cursor: togglingStatus ? 'not-allowed' : 'pointer',
+                        }}
+                        type="button"
+                      >
+                        {togglingStatus ? 'Đang xử lý...' : 'Kích hoạt lại (Active)'}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Điều kiện môi trường & Chuẩn */}
@@ -231,6 +327,22 @@ function ProcedureDetailPage() {
                       {procedure.required_equipment?.description || 'Theo danh mục chuẩn phòng Lab'}
                     </div>
                   </div>
+                </div>
+
+                {/* Tài liệu văn bản ĐLVN / SOP đính kèm (cho phép bổ sung cả trên quy trình đang Active) */}
+                <div style={{ marginTop: 16 }}>
+                  <ReferenceDocumentsEditor
+                    documents={procedure.reference_documents || []}
+                    folder="procedures"
+                    onChange={handleUpdateDocuments}
+                    subtitle={
+                      savingDocs
+                        ? '⏳ Đang lưu danh sách tài liệu...'
+                        : 'Đính kèm văn bản ĐLVN gốc, SOP hoặc trích yếu phạm vi/sai số (PDF, ảnh, văn bản) để Trưởng phòng Kỹ thuật đọc lúc Thẩm định & KTV đọc trực tiếp lúc đo.'
+                    }
+                    title="Văn bản tiêu chuẩn ĐLVN & Tài liệu quy trình"
+                    viewerTitle={`Tài liệu quy trình: ${procedure.service_type?.name || ''} (${procedure.version})`}
+                  />
                 </div>
               </div>
 
@@ -460,7 +572,7 @@ function ProcedureDetailPage() {
                     return (
                       <div
                         key={v.id}
-                        onClick={() => navigate(`/internal/head-of-tech/procedures/${v.id}`)}
+                        onClick={() => navigate(`${basePath}/${v.id}`)}
                         style={{
                           padding: '10px 12px',
                           borderRadius: 8,
@@ -509,7 +621,7 @@ function ProcedureDetailPage() {
                   </button>
 
                   <Link
-                    to="/internal/head-of-tech/procedures"
+                    to={basePath}
                     style={{
                       width: '100%',
                       textAlign: 'center',

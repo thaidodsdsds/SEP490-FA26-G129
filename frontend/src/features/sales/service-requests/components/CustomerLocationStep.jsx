@@ -41,9 +41,7 @@ function CustomerLocationStep({
               </option>
             ))}
           </select>
-          <small style={{ color: '#64748b', fontSize: '0.78rem', marginTop: 4, display: 'block' }}>
-            ℹ Nhân viên Sales chỉ được phép tạo phiếu yêu cầu cho các khách hàng đã được Trưởng phòng Kinh doanh (HeadSales) phân công.
-          </small>
+        
         </label>
 
         {selectedCustomer ? (

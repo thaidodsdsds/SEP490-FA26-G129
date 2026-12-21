@@ -11,7 +11,7 @@ export default class UpdateCeoIsocalAndPeriodicCalibration1796000000000
       UPDATE "company_profiles"
       SET "name" = 'CÔNG TY CỔ PHẦN HIỆU CHUẨN ISOCAL',
           "representative" = 'Lê Đắc Luật',
-          "position" = 'Tổng Giám đốc (CEO)',
+          "position" = ' Giám đốc (CEO)',
           "address" = 'Thôn Đoài, Xã Đại Đồng, Thành phố Bắc Ninh, Việt Nam',
           "phone" = '0935556139',
           "fax" = NULL,
@@ -32,7 +32,7 @@ export default class UpdateCeoIsocalAndPeriodicCalibration1796000000000
         1,
         'CÔNG TY CỔ PHẦN HIỆU CHUẨN ISOCAL',
         'Lê Đắc Luật',
-        'Tổng Giám đốc (CEO)',
+        'Giám đốc (CEO)',
         'Thôn Đoài, Xã Đại Đồng, Thành phố Bắc Ninh, Việt Nam',
         '0935556139',
         NULL,

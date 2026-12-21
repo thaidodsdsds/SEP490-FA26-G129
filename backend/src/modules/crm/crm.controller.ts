@@ -5,6 +5,7 @@ import {
   scanAndProcessCrmReminders,
 } from './crm-reminders.service.js';
 import { sendCrmCalibrationReminderEmail } from '../../common/emailService.js';
+import { resolveCustomerEmail } from '../../common/customerEmail.js';
 import dataSource from '../../database/dataSource.js';
 import { PeriodicCalibrationSchedule } from '../../database/entities.js';
 
@@ -64,7 +65,7 @@ export const sendManualReminderHandler: RequestHandler = async (req, res, next) 
       return res.status(404).json({ success: false, message: 'Không tìm thấy lịch định kỳ.' });
     }
 
-    const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
+    const targetEmail = await resolveCustomerEmail(schedule.customer_id);
     const now = new Date();
     const schedDate = new Date(schedule.scheduled_date);
     const diffDays = Math.max(1, Math.round((schedDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));

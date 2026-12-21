@@ -1,4 +1,5 @@
-function PageHeader({ eyebrow, title, description, meta = [], actions }) {
+function PageHeader({ eyebrow, title, description, meta = [], actions, action }) {
+  const headerActions = actions ?? action;
   return (
     <header className="dash-page-header">
       <div className="dash-page-heading">
@@ -13,7 +14,7 @@ function PageHeader({ eyebrow, title, description, meta = [], actions }) {
           </div>
         )}
       </div>
-      {actions && <div className="dash-header-actions">{actions}</div>}
+      {headerActions && <div className="dash-header-actions">{headerActions}</div>}
     </header>
   );
 }

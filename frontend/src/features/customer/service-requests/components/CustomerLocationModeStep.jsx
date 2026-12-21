@@ -103,7 +103,6 @@ function CustomerLocationModeStep({
               <span>Mã số thuế (tax_code)</span>
               <input
                 onChange={(e) => setCompanyForm((prev) => ({ ...prev, tax_code: e.target.value }))}
-                placeholder="VD: 0312456789"
                 type="text"
                 value={companyForm.tax_code}
               />

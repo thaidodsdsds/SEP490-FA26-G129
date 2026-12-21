@@ -10,6 +10,7 @@ import {
 } from '../../database/entities.js';
 import { createPublicToken } from '../public/public-token.service.js';
 import { sendQuotationNotificationEmail } from '../../common/emailService.js';
+import { resolveCustomerEmail } from '../../common/customerEmail.js';
 import env from '../../config/env.js';
 
 export const ALLOWED_CREATE_QUOTATION_STATUSES = [
@@ -168,7 +169,7 @@ const toFixedNumericString = (value: number): string => roundCurrency(value).toF
 export const triggerQuotationEmailSafely = async (quotationId: number): Promise<void> => {
   try {
     const quotation = await getQuotationDetail(quotationId);
-    const targetEmail = process.env.TEST_CUSTOMER_EMAIL || 'nguyendinhduong131004@gmail.com';
+    const targetEmail = await resolveCustomerEmail(quotation.customer?.id);
     const token = createPublicToken('quotation', quotation.id, quotation.customer?.id);
     const viewUrl = `${env.frontendUrl}/public/quotations/${token}`;
 

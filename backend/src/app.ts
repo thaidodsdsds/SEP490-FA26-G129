@@ -66,7 +66,18 @@ app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(requestLogger);
 
-app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+const uploadsStaticHandlers = [
+  (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+    res.removeHeader('X-Frame-Options');
+    res.removeHeader('Content-Security-Policy');
+    res.setHeader('Content-Disposition', 'inline');
+    next();
+  },
+  express.static(path.resolve(process.cwd(), 'uploads')),
+];
+
+app.use('/uploads', ...uploadsStaticHandlers);
+app.use(`${API_PREFIX}/uploads/static`, ...uploadsStaticHandlers);
 
 app.use(`${API_PREFIX}/auth`, authRouter);
 app.use(`${API_PREFIX}/profile`, profileRouter);

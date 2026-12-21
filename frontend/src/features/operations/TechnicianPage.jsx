@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppContext } from '../../app/providers.jsx';
 import {
   deleteFileFromCloudApi,
@@ -17,13 +17,19 @@ import {
   TechnicianSignedDetailsCard,
 } from './TechnicianDigitalSignatureModal.jsx';
 import TechnicianInspectionConsentBox from './TechnicianInspectionConsentBox.jsx';
+import DocumentViewerModal from '../../components/ui/DocumentViewerModal.jsx';
+import {
+  CALCULATION_METHOD_LABEL,
+  formatMetroNumber,
+  groupMeasurementsByPoint,
+} from './metrologyCalc.js';
 import axios from 'axios';
 import { openSealPdfApi } from '../../services/seal-service.js';
 import './operations.css';
 
-const getTasksCacheKey = (userId) => `isocal_tech_tasks_v4_u_${userId || 'guest'}`;
-const getQueueCacheKey = (userId) => `isocal_tech_queue_v4_u_${userId || 'guest'}`;
-const getLastSyncCacheKey = (userId) => `isocal_tech_last_sync_v4_u_${userId || 'guest'}`;
+const getTasksCacheKey = (userId) => `isocal_tech_tasks_v5_u_${userId || 'guest'}`;
+const getQueueCacheKey = (userId) => `isocal_tech_queue_v5_u_${userId || 'guest'}`;
+const getLastSyncCacheKey = (userId) => `isocal_tech_last_sync_v5_u_${userId || 'guest'}`;
 
 const inspectionCanProceed = (task) =>
   Boolean(
@@ -42,20 +48,6 @@ const isTaskReady = (task) =>
     task.steps.every((step) => step.done && (!step.evidence || step.file)) &&
     task.measurements.every((measurement) => measurement.measured !== ''),
   );
-
-const getDeviation = (measurement) => {
-  if (!measurement || measurement.measured === '' || measurement.measured === null) return null;
-  const dev = Number(measurement.measured) - Number(measurement.reference);
-  return Number.isNaN(dev) ? null : dev.toFixed(3);
-};
-
-const getVerificationHint = (measurement) => {
-  if (!measurement || measurement.measured === '' || measurement.measured === null) return null;
-  const tolerance = Number(String(measurement.tolerance || '').replace(/[^\d.-]/g, ''));
-  const deviation = Number(measurement.measured) - Number(measurement.reference);
-  if (Number.isNaN(deviation) || Number.isNaN(tolerance)) return null;
-  return Math.abs(deviation) <= tolerance ? 'Gợi ý đạt' : 'Cần xem xét';
-};
 
 function TechnicianPage() {
   const { session } = useAppContext();
@@ -196,6 +188,14 @@ function TechnicianPage() {
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [isOscProcedureModalOpen, setIsOscProcedureModalOpen] = useState(false);
+  const [docViewer, setDocViewer] = useState({
+    open: false,
+    title: '',
+    subtitle: '',
+    documents: [],
+  });
+  const [showGumFormulaGuide, setShowGumFormulaGuide] = useState(false);
+  const [expandedGumKey, setExpandedGumKey] = useState('');
 
   // Reload user-scoped cache when logged-in user changes
   useEffect(() => {
@@ -255,6 +255,9 @@ function TechnicianPage() {
                   assignment_id: rt.assignment_id,
                   service_type_id: rt.service_type_id,
                   procedure_id: rt.procedure_id,
+                  procedure_documents: rt.procedure_documents || local.procedure_documents || [],
+                  master_standard_documents:
+                    rt.master_standard_documents || local.master_standard_documents || [],
                   steps: (local.steps?.length ? local.steps : rt.steps || []).map((ls, idx) => ({
                     ...(rt.steps?.[idx] || {}),
                     ...ls,
@@ -627,16 +630,6 @@ function TechnicianPage() {
     }));
   };
 
-  const setMeasurementUncertainty = (measurementId, value) => {
-    if (!selectedTask) return;
-    updateTask(selectedTask.id, (task) => ({
-      ...task,
-      measurements: task.measurements.map((m) =>
-        m.id === measurementId ? { ...m, uncertainty: value } : m,
-      ),
-    }));
-  };
-
   const adjustMeasurement = (measurementId, delta) => {
     if (!selectedTask) return;
     const item = selectedTask.measurements.find((m) => m.id === measurementId);
@@ -865,6 +858,10 @@ function TechnicianPage() {
 
   const selectedTask = selectedId ? tasks.find((t) => t.id === selectedId) || null : null;
   const isSubmittedLocked = Boolean(selectedTask?.submitted && selectedTask?.review_status !== 'Rejected');
+  const groupedMeasurements = useMemo(
+    () => groupMeasurementsByPoint(selectedTask?.measurements || []),
+    [selectedTask?.measurements],
+  );
   const completedCount = tasks.filter((t) => t.submitted && t.review_status !== 'Rejected').length;
   const activeCount = tasks.filter((t) => (!t.submitted && t.inspection) || t.review_status === 'Rejected').length;
   const pendingSyncCount = tasks.filter((t) => t.pendingSync).length;
@@ -1633,6 +1630,64 @@ function TechnicianPage() {
                             ⚙ Chuẩn đối chứng được gán: <strong>{selectedTask.master_standard}</strong>
                           </span>
                         )}
+                        {((Array.isArray(selectedTask.procedure_documents) && selectedTask.procedure_documents.length > 0) ||
+                          (Array.isArray(selectedTask.master_standard_documents) &&
+                            selectedTask.master_standard_documents.length > 0)) && (
+                          <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                            {Array.isArray(selectedTask.procedure_documents) &&
+                              selectedTask.procedure_documents.length > 0 && (
+                                <button
+                                  onClick={() =>
+                                    setDocViewer({
+                                      open: true,
+                                      title: `Tài liệu quy trình: ${selectedTask.procedure || selectedTask.service}`,
+                                      subtitle: `Dịch vụ: ${selectedTask.service}`,
+                                      documents: selectedTask.procedure_documents,
+                                    })
+                                  }
+                                  style={{
+                                    background: '#eff6ff',
+                                    color: '#1d4ed8',
+                                    border: '1px solid #bfdbfe',
+                                    borderRadius: '7px',
+                                    padding: '4px 10px',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                  type="button"
+                                >
+                                  📄 Xem trực tiếp tài liệu Quy trình ({selectedTask.procedure_documents.length})
+                                </button>
+                              )}
+                            {Array.isArray(selectedTask.master_standard_documents) &&
+                              selectedTask.master_standard_documents.length > 0 && (
+                                <button
+                                  onClick={() =>
+                                    setDocViewer({
+                                      open: true,
+                                      title: `Tài liệu chuẩn đối chứng: ${selectedTask.master_standard}`,
+                                      subtitle: 'Hồ sơ kỹ thuật & chứng nhận chuẩn phòng Lab',
+                                      documents: selectedTask.master_standard_documents,
+                                    })
+                                  }
+                                  style={{
+                                    background: '#f0fdf4',
+                                    color: '#15803d',
+                                    border: '1px solid #bbf7d0',
+                                    borderRadius: '7px',
+                                    padding: '4px 10px',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                  type="button"
+                                >
+                                  📑 Xem trực tiếp tài liệu Chuẩn đối chứng ({selectedTask.master_standard_documents.length})
+                                </button>
+                              )}
+                          </div>
+                        )}
                         {Array.isArray(selectedTask.required_equipment) && selectedTask.required_equipment.length > 0 && (
                           <div style={{ marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                             {selectedTask.required_equipment.map((eq, i) => (
@@ -1869,7 +1924,7 @@ function TechnicianPage() {
                 </div>
               </section>
 
-              {/* ─── SECTION 3: Nhập số liệu đo kiểm thực tế ───────── */}
+              {/* ─── SECTION 3: Nhập số liệu đo kiểm thực tế (Gom theo điểm đo & Tính GUM chuẩn ĐLVN) ───────── */}
               <section className={`workflow-section${!inspectionCanProceed(selectedTask) ? ' section-locked' : ''}`}>
                 <div className="section-title" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1882,14 +1937,24 @@ function TechnicianPage() {
                       3
                     </span>
                     <div>
-                      <h3>Ghi kết quả đo kiểm thực tế ({selectedTask.measurements.length} điểm đo)</h3>
-                      <p>Nhập số đọc cho từng điểm đo theo quy trình <strong>{selectedTask.service}</strong></p>
+                      <h3>
+                        Ghi kết quả đo kiểm thực tế ({groupedMeasurements.length} điểm đo · {selectedTask.measurements.length} lần đọc)
+                      </h3>
+                      <p>
+                        Nhập đủ các lần đo lặp theo quy trình <strong>{selectedTask.service}</strong> — hệ thống tự tính{' '}
+                        <strong>X̄, E, s, u_rep, u_c, U (k=2)</strong> chuẩn Mục 8 ĐLVN
+                      </p>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span className="measurement-unit-note">
-                      Độ lệch Δ = Giá trị đo − Chuẩn
-                    </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      className="button button-secondary"
+                      onClick={() => setShowGumFormulaGuide((prev) => !prev)}
+                      style={{ fontSize: '0.75rem', padding: '6px 10px', fontWeight: 600 }}
+                      type="button"
+                    >
+                      {showGumFormulaGuide ? 'Ẩn công thức GUM' : '📐 Công thức ĐLVN (Mục 8)'}
+                    </button>
                     <button
                       className="button button-secondary"
                       disabled={isSubmittedLocked || !inspectionCanProceed(selectedTask) || isSavingRecord}
@@ -1902,147 +1967,319 @@ function TechnicianPage() {
                   </div>
                 </div>
 
-                {/* Desktop View Table */}
+                {showGumFormulaGuide && (
+                  <div className="gum-formula-box">
+                    <div className="gum-formula-title">
+                      Công thức tính toán tự động theo Văn bản Kỹ thuật Đo lường (ĐLVN – Mục 8 / GUM ISO 17025)
+                    </div>
+                    <div className="gum-formula-grid">
+                      <div>
+                        <strong>Trung bình &amp; Sai số:</strong> X̄ = (1/n) Σ Xᵢ &nbsp;·&nbsp; E = X̄ − Xc
+                      </div>
+                      <div>
+                        <strong>Độ lệch chuẩn (n ≥ 2):</strong> s = √[ Σ(Xᵢ − X̄)² / (n − 1) ]
+                      </div>
+                      <div>
+                        <strong>ĐKĐBĐ Loại A (lặp lại):</strong> u_rep = s / √n
+                      </div>
+                      <div>
+                        <strong>ĐKĐBĐ Loại B:</strong> u_B = √(u_s² + u_res² + u_mt²) với u_s = U_s/2, u_res = d/(2√3), u_mt = Δ_mt/√3
+                      </div>
+                      <div>
+                        <strong>ĐKĐBĐ Tổng hợp &amp; Mở rộng:</strong> u_c = √(u_rep² + u_B²) &nbsp;·&nbsp; <strong>U = 2 × u_c</strong> (k = 2, P ≈ 95%)
+                      </div>
+                      <div>
+                        <strong>Quy tắc đánh giá:</strong> Đạt khi thỏa đồng thời <strong>|E| ≤ MPE</strong> (hoặc s ≤ MPE với phép độ lặp) và <strong>U ≤ U_max</strong>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Desktop View Table (Gom theo điểm đo giống Phụ lục 1 ĐLVN) */}
                 {!isMobile ? (
                   <div className="measurement-table-wrap">
-                    <table className="measurement-table">
+                    <table className="measurement-table measurement-table-grouped">
                       <thead>
                         <tr>
-                          <th>Điểm đo & Thông số</th>
-                          <th>Giá trị chuẩn</th>
-                          <th>Giá trị đo (Thực tế)</th>
-                          <th>Độ KĐBĐ (U)</th>
-                          <th>Dung sai</th>
-                          <th>Độ lệch (Δ)</th>
-                          <th>Đánh giá</th>
+                          <th style={{ minWidth: '185px' }}>Điểm đo &amp; Thông số</th>
+                          <th style={{ minWidth: '82px' }}>Chuẩn (Xc)</th>
+                          <th style={{ minWidth: '250px' }}>Giá trị đo các lần lặp</th>
+                          <th style={{ minWidth: '96px' }}>Trung bình (X̄)</th>
+                          <th style={{ minWidth: '104px' }}>Sai số (E) / MPE</th>
+                          <th style={{ minWidth: '116px' }}>ĐKĐBĐ U (k=2)</th>
+                          <th style={{ minWidth: '118px' }}>Đánh giá</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {selectedTask.measurements.map((measurement) => {
-                          const dev = getDeviation(measurement);
-                          const hint = getVerificationHint(measurement);
+                        {groupedMeasurements.map((group) => {
+                          const { calc } = group;
+                          const isExpanded = expandedGumKey === group.key;
+                          const signedErr =
+                            calc.errorValue === null
+                              ? '—'
+                              : `${calc.errorValue > 0 ? '+' : ''}${formatMetroNumber(calc.errorValue, 4)}`;
+                          const methodLabel =
+                            CALCULATION_METHOD_LABEL[group.calculation_method] || 'Trung bình (X̄ − Xc)';
+                          const statusBadge = (() => {
+                            if (calc.enteredCount === 0) {
+                              return <span className="deviation-empty">Chưa nhập</span>;
+                            }
+                            if (!calc.isComplete) {
+                              return (
+                                <span className="evaluation-hint evaluation-pending">
+                                  Thiếu ({calc.enteredCount}/{calc.repeatCount} lần)
+                                </span>
+                              );
+                            }
+                            if (calc.passFail) {
+                              return <span className="evaluation-hint within-limit">✓ Đạt (Pass)</span>;
+                            }
+                            if (calc.failReason === 'UNCERTAINTY') {
+                              return <span className="evaluation-hint outside-limit">✕ Vượt U_max</span>;
+                            }
+                            if (calc.failReason === 'BOTH') {
+                              return <span className="evaluation-hint outside-limit">✕ Vượt MPE &amp; U</span>;
+                            }
+                            return <span className="evaluation-hint outside-limit">✕ Vượt MPE</span>;
+                          })();
+
                           return (
-                            <tr key={measurement.id}>
-                              <td>
-                                <strong>{measurement.point}</strong>
-                              </td>
-                              <td>
-                                {measurement.reference} <small>{measurement.unit}</small>
-                              </td>
-                              <td>
-                                <label className="measurement-input">
-                                  <input
-                                    aria-label={`Giá trị đo ${measurement.point}`}
-                                    disabled={isSubmittedLocked || !inspectionCanProceed(selectedTask)}
-                                    inputMode="decimal"
-                                    onChange={(event) => setMeasurement(measurement.id, event.target.value)}
-                                    placeholder="Nhập số đo"
-                                    type="number"
-                                    step="any"
-                                    value={measurement.measured}
-                                  />
-                                  <span>{measurement.unit}</span>
-                                </label>
-                              </td>
-                              <td>
-                                <label className="measurement-input" style={{ maxWidth: '110px' }}>
-                                  <input
-                                    aria-label={`Độ không đảm bảo đo ${measurement.point}`}
-                                    disabled={isSubmittedLocked || !inspectionCanProceed(selectedTask)}
-                                    inputMode="decimal"
-                                    onChange={(event) => setMeasurementUncertainty(measurement.id, event.target.value)}
-                                    placeholder="U"
-                                    type="number"
-                                    step="any"
-                                    value={measurement.uncertainty ?? ''}
-                                  />
-                                </label>
-                              </td>
-                              <td>{measurement.tolerance}</td>
-                              <td className={dev === null ? 'deviation-empty' : 'deviation-value'}>
-                                {dev === null ? '—' : `${dev} ${measurement.unit}`}
-                              </td>
-                              <td>
-                                {hint ? (
-                                  <span
-                                    className={`evaluation-hint ${hint === 'Gợi ý đạt' ? 'within-limit' : 'outside-limit'
-                                      }`}
+                            <Fragment key={group.key}>
+                              <tr>
+                                <td>
+                                  <strong>{group.point_label}</strong>
+                                  <div className="metro-sub-badges">
+                                    <span className="metro-pill metro-pill-repeat">
+                                      Lặp ×{group.repeat_count}
+                                    </span>
+                                    <span className="metro-pill metro-pill-method" title={methodLabel}>
+                                      {methodLabel}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td>
+                                  <strong>{group.reference}</strong> <small>{group.unit}</small>
+                                </td>
+                                <td>
+                                  <div className="repeat-inputs-row">
+                                    {group.items.map((item, rIdx) => (
+                                      <label
+                                        className="repeat-input-cell"
+                                        key={item.id}
+                                        title={`Lần đo ${item.repeat_no || rIdx + 1}/${group.repeat_count}`}
+                                      >
+                                        <span className="repeat-tag">
+                                          {group.repeat_count > 1 ? `L${item.repeat_no || rIdx + 1}` : 'Đo'}
+                                        </span>
+                                        <input
+                                          aria-label={`${group.point_label} - Lần ${item.repeat_no || rIdx + 1}`}
+                                          disabled={isSubmittedLocked || !inspectionCanProceed(selectedTask)}
+                                          inputMode="decimal"
+                                          onChange={(event) => setMeasurement(item.id, event.target.value)}
+                                          placeholder={group.reference || '0'}
+                                          step="any"
+                                          type="number"
+                                          value={item.measured}
+                                        />
+                                      </label>
+                                    ))}
+                                  </div>
+                                </td>
+                                <td>
+                                  {calc.meanValue !== null ? (
+                                    <div>
+                                      <strong>{formatMetroNumber(calc.meanValue, 4)}</strong>{' '}
+                                      <small>{group.unit}</small>
+                                      {calc.enteredCount >= 2 && (
+                                        <div className="metro-meta-line">
+                                          s = {formatMetroNumber(calc.stdDev, 4)}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="deviation-empty">—</span>
+                                  )}
+                                </td>
+                                <td className={calc.errorValue === null ? 'deviation-empty' : 'deviation-value'}>
+                                  {calc.errorValue !== null ? (
+                                    <div>
+                                      <strong
+                                        style={{
+                                          color: calc.tolPass === false ? '#dc2626' : '#0f172a',
+                                        }}
+                                      >
+                                        {calc.method === 'stdev'
+                                          ? `s = ${formatMetroNumber(calc.stdDev, 4)}`
+                                          : signedErr}{' '}
+                                        <small>{group.unit}</small>
+                                      </strong>
+                                      {group.tolerance && (
+                                        <div className="metro-meta-line">MPE: {group.tolerance}</div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div>
+                                      <span>—</span>
+                                      {group.tolerance && (
+                                        <div className="metro-meta-line">MPE: {group.tolerance}</div>
+                                      )}
+                                    </div>
+                                  )}
+                                </td>
+                                <td>
+                                  <button
+                                    className={`gum-u-button${calc.uncPass === false ? ' gum-u-fail' : ''}`}
+                                    onClick={() => setExpandedGumKey(isExpanded ? '' : group.key)}
+                                    title="Bấm để xem chi tiết ngân sách độ không đảm bảo đo (u_rep, u_s, u_res, u_mt, u_c)"
+                                    type="button"
                                   >
-                                    {hint === 'Gợi ý đạt' ? '✓ Đạt (Pass)' : '✕ Vượt ngưỡng'}
-                                  </span>
-                                ) : (
-                                  <span className="deviation-empty">—</span>
-                                )}
-                              </td>
-                            </tr>
+                                    <strong>
+                                      ±{formatMetroNumber(calc.expandedUncertainty, 4)}
+                                    </strong>{' '}
+                                    <small>{group.unit}</small>
+                                    <span className="gum-u-chevron">{isExpanded ? '▲' : '▼'}</span>
+                                  </button>
+                                  {group.max_uncertainty > 0 && (
+                                    <div className="metro-meta-line">
+                                      ≤ {formatMetroNumber(group.max_uncertainty, 4)} {group.unit}
+                                    </div>
+                                  )}
+                                </td>
+                                <td>{statusBadge}</td>
+                              </tr>
+
+                              {isExpanded && (
+                                <tr className="gum-breakdown-row">
+                                  <td colSpan={7}>
+                                    <div className="gum-breakdown-card">
+                                      <div className="gum-breakdown-header">
+                                        <strong>
+                                          Ngân sách ĐKĐBĐ (GUM – Bảng 4 ĐLVN) · {group.point_label}
+                                        </strong>
+                                        <span>Hệ số phủ k = {calc.kFactor} (độ tin cậy P ≈ 95%)</span>
+                                      </div>
+                                      <div className="gum-breakdown-metrics">
+                                        <span>
+                                          <strong>s (độ lệch chuẩn):</strong> {formatMetroNumber(calc.stdDev, 5)} {group.unit}
+                                        </span>
+                                        <span>
+                                          <strong>u_rep = s/√n (Loại A):</strong> {formatMetroNumber(calc.uRep, 5)} {group.unit}
+                                        </span>
+                                        <span>
+                                          <strong>u_s = U_s/2 (Chuẩn):</strong> {formatMetroNumber(calc.uStandard, 5)} {group.unit}
+                                        </span>
+                                        <span>
+                                          <strong>u_res = d/(2√3):</strong> {formatMetroNumber(calc.uResolution, 5)} {group.unit}
+                                        </span>
+                                        <span>
+                                          <strong>u_mt = Δ_mt/√3:</strong> {formatMetroNumber(calc.uEnvironment, 5)} {group.unit}
+                                        </span>
+                                        <span>
+                                          <strong>u_c (Tổng hợp):</strong> {formatMetroNumber(calc.uCombined, 5)} {group.unit}
+                                        </span>
+                                        <span className="gum-final-u">
+                                          <strong>U = 2 × u_c:</strong> ±{formatMetroNumber(calc.expandedUncertainty, 5)} {group.unit}
+                                          {group.max_uncertainty > 0
+                                            ? ` (${calc.uncPass === false ? 'Vượt' : '≤'} U_max = ${formatMetroNumber(group.max_uncertainty, 4)} ${group.unit})`
+                                            : ''}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
                           );
                         })}
                       </tbody>
                     </table>
                   </div>
                 ) : (
-                  /* Mobile-first Touch Cards for Measurements */
+                  /* Mobile-first Touch Cards grouped by test point */
                   <div className="mobile-measurement-cards">
-                    {selectedTask.measurements.map((m, idx) => {
-                      const dev = getDeviation(m);
-                      const hint = getVerificationHint(m);
+                    {groupedMeasurements.map((group, idx) => {
+                      const { calc } = group;
+                      const signedErr =
+                        calc.errorValue === null
+                          ? '—'
+                          : `${calc.errorValue > 0 ? '+' : ''}${formatMetroNumber(calc.errorValue, 4)}`;
                       return (
-                        <div className="mobile-measurement-card" key={m.id}>
+                        <div className="mobile-measurement-card" key={group.key}>
                           <div className="mobile-card-header">
                             <div>
                               <strong style={{ fontSize: '0.85rem', color: '#1e293b' }}>
-                                Điểm #{idx + 1}: {m.point}
+                                Điểm #{idx + 1}: {group.point_label}
                               </strong>
                               <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
-                                Chuẩn: <strong>{m.reference} {m.unit}</strong> · Dung sai: {m.tolerance}
+                                Chuẩn: <strong>{group.reference} {group.unit}</strong> · Lặp ×{group.repeat_count} · MPE: {group.tolerance || '—'}
                               </div>
                             </div>
-                            {dev !== null && (
+                            {calc.enteredCount > 0 && (
                               <span
-                                className={`mobile-dev-pill ${hint === 'Cần xem xét' ? 'error' : 'success'
-                                  }`}
+                                className={`mobile-dev-pill ${calc.passFail === false ? 'error' : 'success'}`}
                               >
-                                Δ = {dev} {m.unit}
+                                E = {signedErr} {group.unit}
                               </span>
                             )}
                           </div>
 
-                          <div className="mobile-card-input-row">
-                            <label className="mobile-input-label">
-                              <span>Số đo thực tế:</span>
-                              <div className="mobile-input-wrapper">
-                                <input
-                                  disabled={isSubmittedLocked || !inspectionCanProceed(selectedTask)}
-                                  inputMode="decimal"
-                                  onChange={(e) => setMeasurement(m.id, e.target.value)}
-                                  placeholder="0.000"
-                                  step="any"
-                                  type="number"
-                                  value={m.measured}
-                                />
-                                <span className="mobile-input-unit">{m.unit}</span>
-                              </div>
-                            </label>
+                          <div className="mobile-repeat-grid">
+                            {group.items.map((item, rIdx) => (
+                              <div className="mobile-card-input-row" key={item.id}>
+                                <label className="mobile-input-label">
+                                  <span>
+                                    {group.repeat_count > 1
+                                      ? `Lần đo ${item.repeat_no || rIdx + 1}/${group.repeat_count}:`
+                                      : 'Số đo thực tế:'}
+                                  </span>
+                                  <div className="mobile-input-wrapper">
+                                    <input
+                                      disabled={isSubmittedLocked || !inspectionCanProceed(selectedTask)}
+                                      inputMode="decimal"
+                                      onChange={(e) => setMeasurement(item.id, e.target.value)}
+                                      placeholder={group.reference || '0.000'}
+                                      step="any"
+                                      type="number"
+                                      value={item.measured}
+                                    />
+                                    <span className="mobile-input-unit">{group.unit}</span>
+                                  </div>
+                                </label>
 
-                            {/* Quick adjustments */}
-                            {!isSubmittedLocked && inspectionCanProceed(selectedTask) && (
-                              <div className="mobile-stepper-btns">
-                                <button
-                                  className="stepper-btn"
-                                  onClick={() => adjustMeasurement(m.id, -0.01)}
-                                  type="button"
-                                >
-                                  -0.01
-                                </button>
-                                <button
-                                  className="stepper-btn"
-                                  onClick={() => adjustMeasurement(m.id, +0.01)}
-                                  type="button"
-                                >
-                                  +0.01
-                                </button>
+                                {!isSubmittedLocked && inspectionCanProceed(selectedTask) && (
+                                  <div className="mobile-stepper-btns">
+                                    <button
+                                      className="stepper-btn"
+                                      onClick={() => adjustMeasurement(item.id, -0.01)}
+                                      type="button"
+                                    >
+                                      -0.01
+                                    </button>
+                                    <button
+                                      className="stepper-btn"
+                                      onClick={() => adjustMeasurement(item.id, +0.01)}
+                                      type="button"
+                                    >
+                                      +0.01
+                                    </button>
+                                  </div>
+                                )}
                               </div>
+                            ))}
+                          </div>
+
+                          <div className="mobile-gum-summary">
+                            <span>
+                              X̄: <strong>{formatMetroNumber(calc.meanValue, 4)} {group.unit}</strong>
+                            </span>
+                            {calc.enteredCount >= 2 && (
+                              <span>
+                                s: <strong>{formatMetroNumber(calc.stdDev, 4)}</strong>
+                              </span>
                             )}
+                            <span>
+                              U (k=2): <strong>±{formatMetroNumber(calc.expandedUncertainty, 4)} {group.unit}</strong>
+                            </span>
                           </div>
                         </div>
                       );
@@ -2051,7 +2288,7 @@ function TechnicianPage() {
                 )}
 
                 <p className="measurement-disclaimer">
-                  Độ lệch (Δ) và đánh giá Pass/Fail được hệ thống lưu vào bảng <code>calibration_records</code>, <code>step_results</code> và <code>measurement_details</code> theo chuẩn ISO/IEC 17025.
+                  Mọi lần đo lặp (<code>repeat_no = 1..N</code>), giá trị trung bình (X̄), sai số cơ bản (E), độ lệch chuẩn (s) và ĐKĐBĐ mở rộng (U = 2·u_c) đều được Backend kiểm tính độc lập chuẩn GUM (Mục 8 ĐLVN) và lưu vào <code>calibration_records</code>, <code>step_results</code> và <code>measurement_details</code> theo ISO/IEC 17025.
                 </p>
               </section>
 
@@ -2062,7 +2299,7 @@ function TechnicianPage() {
                     {selectedTask.review_status === 'Rejected'
                       ? '⚠️ Yêu cầu đo lại - Vui lòng kiểm tra và ký nộp lại'
                       : isSubmittedLocked
-                        ? '✓ Hồ sơ đã ký số và trình phê duyệt'
+                        ? '✓ Hồ sơ đã ký số & tự động phát hành Chứng nhận / Tem QR'
                         : 'Hoàn tất đo kiểm & Ký số nội bộ'}
                   </strong>
                   <span>
@@ -2628,6 +2865,15 @@ function TechnicianPage() {
         isOpen={isOscProcedureModalOpen}
         onApplyToWorkbench={handleApplyOscilloscopeTask}
         onClose={() => setIsOscProcedureModalOpen(false)}
+      />
+
+      {/* Modal xem trực tiếp tài liệu kỹ thuật Quy trình / Chuẩn đối chứng */}
+      <DocumentViewerModal
+        documents={docViewer.documents}
+        isOpen={docViewer.open}
+        onClose={() => setDocViewer((prev) => ({ ...prev, open: false }))}
+        subtitle={docViewer.subtitle}
+        title={docViewer.title}
       />
     </div>
   );
