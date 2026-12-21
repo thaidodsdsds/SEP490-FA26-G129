@@ -9,10 +9,12 @@ import {
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
 import ProcedureStepTracker from './ProcedureStepTracker.jsx';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 function ProcedureStepsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const basePath = useProcedureBasePath();
 
   const [procedure, setProcedure] = useState(null);
   const [steps, setSteps] = useState([]);
@@ -655,7 +657,7 @@ function ProcedureStepsPage() {
               }}
             >
               <button
-                onClick={() => navigate(`/internal/head-of-tech/procedures/${id}/edit`)}
+                onClick={() => navigate(`${basePath}/${id}/edit`)}
                 type="button"
                 style={{
                   padding: '10px 18px',
@@ -675,7 +677,7 @@ function ProcedureStepsPage() {
               </button>
 
               <button
-                onClick={() => navigate(`/internal/head-of-tech/procedures/${id}/parameters`)}
+                onClick={() => navigate(`${basePath}/${id}/parameters`)}
                 type="button"
                 style={{
                   padding: '10px 22px',

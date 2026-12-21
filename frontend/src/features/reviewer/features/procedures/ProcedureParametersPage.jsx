@@ -10,6 +10,7 @@ import {
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
 import ProcedureStepTracker from './ProcedureStepTracker.jsx';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 const CALCULATION_METHODS = [
   { value: 'mean', label: 'mean — Trung bình cộng các lần đo lặp' },
@@ -24,6 +25,7 @@ const CALCULATION_METHODS = [
 function ProcedureParametersPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const basePath = useProcedureBasePath();
 
   const [procedure, setProcedure] = useState(null);
   const [parameters, setParameters] = useState([]);
@@ -889,7 +891,7 @@ function ProcedureParametersPage() {
               }}
             >
               <button
-                onClick={() => navigate(`/internal/head-of-tech/procedures/${id}/steps`)}
+                onClick={() => navigate(`${basePath}/${id}/steps`)}
                 type="button"
                 style={{
                   padding: '10px 18px',
@@ -909,7 +911,7 @@ function ProcedureParametersPage() {
               </button>
 
               <button
-                onClick={() => navigate(`/internal/head-of-tech/procedures/${id}/preview`)}
+                onClick={() => navigate(`${basePath}/${id}/preview`)}
                 type="button"
                 style={{
                   padding: '10px 22px',

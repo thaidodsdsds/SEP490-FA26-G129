@@ -8,6 +8,7 @@ import {
   addTestPoint,
   cloneProcedure,
   createProcedure,
+  deactivateProcedure,
   deleteParameter,
   deleteStep,
   deleteTestPoint,
@@ -104,6 +105,19 @@ export const postPublishProcedure: RequestHandler = async (req, res, next) => {
     const id = Number(req.params.id);
     const published = await publishProcedure(id);
     return res.status(200).json(buildSuccessResponse(published));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const postDeactivateProcedure: RequestHandler = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!id || Number.isNaN(id) || id <= 0) {
+      throw new AppError('Invalid procedure ID.', 400, ERROR_CODES.BAD_REQUEST);
+    }
+    const deactivated = await deactivateProcedure(id);
+    return res.status(200).json(buildSuccessResponse(deactivated));
   } catch (error) {
     return next(error);
   }

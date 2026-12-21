@@ -6,11 +6,16 @@ const resolveDocumentUrl = (rawUrl) => {
   if (/^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
     return rawUrl;
   }
-  const base = (apiClient?.defaults?.baseURL || '').replace(/\/api\/v1\/?$/i, '');
-  if (rawUrl.startsWith('/')) {
-    return `${base}${rawUrl}`;
+  const rawBase = (apiClient?.defaults?.baseURL || '/api/v1').replace(/\/+$/, '');
+  const originBase = rawBase.replace(/\/api\/v1$/i, '');
+  if (rawUrl.startsWith('/uploads/')) {
+    // Ưu tiên đi qua /uploads (có proxy trong vite.config.js), đồng thời hỗ trợ full origin nếu có
+    return originBase ? `${originBase}${rawUrl}` : rawUrl;
   }
-  return `${base}/${rawUrl}`;
+  if (rawUrl.startsWith('/')) {
+    return `${originBase}${rawUrl}`;
+  }
+  return `${originBase}/${rawUrl}`;
 };
 
 const detectDocKind = (doc) => {

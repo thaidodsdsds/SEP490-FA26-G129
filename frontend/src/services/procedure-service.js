@@ -68,6 +68,11 @@ export const publishProcedureApi = async (id) => {
   return response.data?.data;
 };
 
+export const deactivateProcedureApi = async (id) => {
+  const response = await apiClient.post(`/calibration-procedures/${id}/deactivate`);
+  return response.data?.data;
+};
+
 export const cloneProcedureApi = async (id, nextVersion) => {
   const response = await apiClient.post(`/calibration-procedures/${id}/clone`, {
     next_version: nextVersion,

@@ -8,10 +8,12 @@ import {
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
 import ProcedureStepTracker from './ProcedureStepTracker.jsx';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 function ProcedurePreviewPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const basePath = useProcedureBasePath();
 
   const [procedure, setProcedure] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -63,7 +65,7 @@ function ProcedurePreviewPage() {
     try {
       const cloned = await cloneProcedureApi(id);
       setFeedback(`Đã tạo bản nháp mới ${cloned.version} từ quy trình này.`);
-      navigate(`/internal/head-of-tech/procedures/${cloned.id}/edit`);
+      navigate(`${basePath}/${cloned.id}/edit`);
     } catch (err) {
       setError(err?.response?.data?.error?.message || err?.message || 'Lỗi khi nhân bản quy trình.');
     } finally {
@@ -310,7 +312,7 @@ function ProcedurePreviewPage() {
                   <div style={{ padding: 20, textAlign: 'center', color: '#94a3b8', fontSize: '0.86rem' }}>
                     Chưa có bước thao tác nào.{' '}
                     {isDraft && (
-                      <Link to={`/internal/head-of-tech/procedures/${id}/steps`} style={{ color: '#2563eb' }}>
+                      <Link to={`${basePath}/${id}/steps`} style={{ color: '#2563eb' }}>
                         Quay lại Bước 2 để thêm bước
                       </Link>
                     )}
@@ -421,7 +423,7 @@ function ProcedurePreviewPage() {
                   <div style={{ padding: 20, textAlign: 'center', color: '#94a3b8', fontSize: '0.86rem' }}>
                     Chưa có thông số đo lường nào.{' '}
                     {isDraft && (
-                      <Link to={`/internal/head-of-tech/procedures/${id}/parameters`} style={{ color: '#2563eb' }}>
+                      <Link to={`${basePath}/${id}/parameters`} style={{ color: '#2563eb' }}>
                         Quay lại Bước 3 để thêm thông số
                       </Link>
                     )}
@@ -659,7 +661,7 @@ function ProcedurePreviewPage() {
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                   <button
-                    onClick={() => navigate(`/internal/head-of-tech/procedures/${id}/parameters`)}
+                    onClick={() => navigate(`${basePath}/${id}/parameters`)}
                     type="button"
                     style={{
                       padding: '10px 18px',
@@ -729,7 +731,7 @@ function ProcedurePreviewPage() {
 
                 <div style={{ display: 'flex', gap: 10 }}>
                   <button
-                    onClick={() => navigate('/internal/head-of-tech/procedures')}
+                    onClick={() => navigate(basePath)}
                     type="button"
                     style={{
                       padding: '10px 18px',

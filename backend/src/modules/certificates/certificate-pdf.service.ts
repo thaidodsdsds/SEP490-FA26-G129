@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import PDFDocument from 'pdfkit';
+import { signPdfBufferWithPades } from '../../common/esign/pdf-signing.service.js';
 
 const PAGE_MARGIN = 40;
 const CONTENT_WIDTH = 595.28 - PAGE_MARGIN * 2;
@@ -644,8 +645,25 @@ export const generateCertificatePdfBuffer = async (
 export const saveCertificatePdf = async (
   data: CertificatePdfData,
 ): Promise<{ fileUrl: string; hash: string; absolutePath: string }> => {
-  const buffer = await generateCertificatePdfBuffer(data);
-  const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+  const rawBuffer = await generateCertificatePdfBuffer(data);
+
+  // Ký mật mã PKCS#7 / PAdES thật vào file PDF thông qua SigningProvider (mặc định ISOCAL X.509 P12, sẵn Adapter VNPT SmartCA)
+  let finalBuffer = rawBuffer;
+  let hash = crypto.createHash('sha256').update(rawBuffer).digest('hex');
+  try {
+    const signed = await signPdfBufferWithPades({
+      pdfBuffer: rawBuffer,
+      signerName: data.signature?.signer_name || data.company.name || 'ISOCAL Calibration Laboratory',
+      reason: `Calibration Certificate ${data.certificate.certificate_no} issued under ISO/IEC 17025`,
+      location: 'Ha Noi, Vietnam',
+      contactInfo: 'esign@isocal.vn',
+      documentCode: data.certificate.certificate_no,
+    });
+    finalBuffer = signed.signedPdfBuffer;
+    hash = signed.documentSha256;
+  } catch (signErr) {
+    console.warn('[CertificatePDF] Không thể nhúng chữ ký PAdES, dùng bản PDF gốc:', signErr);
+  }
 
   const storageDir = path.resolve(process.cwd(), 'storage', 'certificates');
   fs.mkdirSync(storageDir, { recursive: true });
@@ -653,7 +671,7 @@ export const saveCertificatePdf = async (
   const safeNo = data.certificate.certificate_no.replace(/[^A-Za-z0-9_-]/g, '_');
   const fileName = `certificate-${safeNo}.pdf`;
   const absolutePath = path.join(storageDir, fileName);
-  fs.writeFileSync(absolutePath, buffer);
+  fs.writeFileSync(absolutePath, finalBuffer);
 
   return {
     fileUrl: path.posix.join('storage', 'certificates', fileName),

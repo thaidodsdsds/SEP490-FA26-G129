@@ -7,12 +7,14 @@ import {
   Contract,
   DigitalSignature,
 } from '../../database/entities.js';
+import { requestRfc3161Timestamp } from '../../common/esign/rfc3161-tsa.service.js';
 import { saveSignedContractPdf } from './contract-pdf.service.js';
 
 export const COMPANY_SIGNATURE_PURPOSE = 'CompanyApproval';
 export const CUSTOMER_SIGNATURE_PURPOSE = 'CustomerApproval';
 
-const SIGNATURE_PROVIDER = 'ISOCAL eSign';
+const SIGNATURE_PROVIDER_TSA = 'ISOCAL-PADES-BT-DIGICERT-TSA';
+const SIGNATURE_PROVIDER_LOCAL = 'ISOCAL-PADES-X509-P12';
 
 export interface ContractSignatureInfo {
   id: number;
@@ -115,15 +117,35 @@ export const createSignatureRecord = async (
   }
 
   const signedAt = new Date();
+  const documentHash = buildSnapshotHash(contract);
+
+  // Gọi thật máy chủ Dấu thời gian mật mã bên thứ 3 DigiCert (RFC 3161: http://timestamp.digicert.com)
+  const tsa = await requestRfc3161Timestamp(Buffer.from(documentHash, 'hex'));
+  const tsaTokenHash = tsa
+    ? crypto.createHash('sha256').update(tsa.timeStampTokenDer).digest('hex')
+    : null;
+
+  const mergedMetadata: Record<string, unknown> = {
+    ...(metadata || {}),
+    signature_standard: tsa
+      ? 'PAdES-B-T (ISO 32000 + RFC 3161)'
+      : 'PAdES-B (ISO 32000 X.509)',
+    tsa_provider: tsa ? 'DigiCert RFC 3161 TSA' : null,
+    tsa_authority: tsa?.tsaAuthorityName || null,
+    tsa_time_utc: tsa?.genTime || null,
+    tsa_url: tsa?.tsaUrl || null,
+    tsa_token_sha256: tsaTokenHash,
+  };
+
   const signature = repository.create({
     contract_id: contract.id,
     purpose,
     signer_id: signerId,
     signer_name: customSignerName || null,
-    signature_metadata: metadata || null,
-    provider: SIGNATURE_PROVIDER,
+    signature_metadata: mergedMetadata,
+    provider: tsa ? SIGNATURE_PROVIDER_TSA : SIGNATURE_PROVIDER_LOCAL,
     provider_transaction_id: generateTransactionId(),
-    document_hash: buildSnapshotHash(contract),
+    document_hash: documentHash,
     signed_file_url: null,
     status: 'Signed',
     signed_at: signedAt,

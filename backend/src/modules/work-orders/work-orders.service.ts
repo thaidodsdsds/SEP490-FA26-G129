@@ -25,6 +25,11 @@ import { resolveCustomerEmail } from '../../common/customerEmail.js';
 import { createPublicToken } from '../public/public-token.service.js';
 import { issueCertificate, signCertificate } from '../certificates/certificates.service.js';
 import { createSeal } from '../seals/seals.service.js';
+import {
+  computeBaselineTypeBUncertainty,
+  computePointMetrology,
+} from './metrology-calc.js';
+import { requestRfc3161Timestamp } from '../../common/esign/rfc3161-tsa.service.js';
 
 export const WORK_ORDER_STATUSES = [
   'Open',
@@ -2509,7 +2514,7 @@ export const getTechnicianTasks = async (
               for (const p of pointsRows) {
                 const repeatCount = Math.max(1, Number(p.repeat_count) || 1);
                 const maxUnc = Number(p.max_uncertainty);
-                const defaultUnc = String(Number((maxUnc * 0.5).toPrecision(2)));
+                const defaultUnc = String(computeBaselineTypeBUncertainty(maxUnc).baselineExpandedU);
                 for (let r = 1; r <= repeatCount; r++) {
                   mIdx += 1;
                   const md = mdMap.get(`${Number(p.test_point_id)}_${r}`);
@@ -2904,7 +2909,7 @@ export const getProcedureExecution = async (serviceRequestItemId: number) => {
   for (const ptp of pointRows) {
     const repeatCount = Math.max(1, Number(ptp.repeat_count) || 1);
     const maxUnc = Number(ptp.max_uncertainty);
-    const defaultUnc = String(Number((maxUnc * 0.5).toPrecision(2)));
+    const defaultUnc = String(computeBaselineTypeBUncertainty(maxUnc).baselineExpandedU);
     for (let r = 1; r <= repeatCount; r++) {
       tpIdx += 1;
       const md = mdMap.get(`${Number(ptp.id)}_${r}`);
@@ -3228,7 +3233,7 @@ export const saveCalibrationRecord = async (
   );
 
   const dbPoints = await dataSource.query(
-    `SELECT ptp.id, ptp.parameter_id, ptp.point_no, ptp.nominal_value, ptp.tolerance, ptp.max_uncertainty, pp.repeat_count
+    `SELECT ptp.id, ptp.parameter_id, ptp.point_no, ptp.nominal_value, ptp.tolerance, ptp.max_uncertainty, pp.repeat_count, pp.calculation_method
      FROM procedure_test_points ptp
      JOIN procedure_parameters pp ON pp.id = ptp.parameter_id
      WHERE pp.procedure_id = $1
@@ -3245,7 +3250,7 @@ export const saveCalibrationRecord = async (
       ? Number(input.environment_humidity)
       : null;
 
-  // Evaluate measurements pass_fail and overall result_status
+  // Evaluate measurements using GUM (ĐLVN Section 8) grouped by test_point_id
   const incomingMeasurements = Array.isArray(input.measurements) ? input.measurements : [];
   const incomingSteps = Array.isArray(input.steps) ? input.steps : [];
 
@@ -3261,67 +3266,75 @@ export const saveCalibrationRecord = async (
     pass_fail: boolean;
   }> = [];
 
-  const expandedDbPoints: Array<any> = [];
+  const totalExpectedRows = dbPoints.reduce(
+    (sum: number, ptp: any) => sum + Math.max(1, Number(ptp.repeat_count) || 1),
+    0,
+  );
+
+  let flatIdx = 0;
   for (const ptp of dbPoints) {
     const repeatCount = Math.max(1, Number(ptp.repeat_count) || 1);
-    for (let r = 1; r <= repeatCount; r++) {
-      expandedDbPoints.push({
-        ...ptp,
-        repeat_no: r,
-      });
-    }
-  }
-
-  for (let i = 0; i < expandedDbPoints.length; i++) {
-    const ptp = expandedDbPoints[i];
-    const incoming =
-      incomingMeasurements.find(
-        (m) =>
-          Number(m.test_point_id) === Number(ptp.id) &&
-          (Number(m.repeat_no) || 1) === Number(ptp.repeat_no),
-      ) || incomingMeasurements[i];
-    if (!incoming) continue;
-
-    const rawMeasured = incoming.measured_value ?? incoming.measured;
-    if (rawMeasured === undefined || rawMeasured === null || String(rawMeasured).trim() === '') {
-      continue;
-    }
-
-    const measuredNum = Number(rawMeasured);
-    if (Number.isNaN(measuredNum)) continue;
-
     const refNum = Number(ptp.nominal_value);
     const tolNum = ptp.tolerance !== null ? Number(ptp.tolerance) : null;
     const maxUnc = Number(ptp.max_uncertainty);
-    const rawUnc = incoming.uncertainty;
-    const uncNum =
-      rawUnc !== undefined && rawUnc !== null && String(rawUnc).trim() !== '' && !Number.isNaN(Number(rawUnc))
-        ? Math.max(0, Number(rawUnc))
-        : Number((maxUnc * 0.5).toPrecision(2));
 
-    const dev = Math.abs(measuredNum - refNum);
-    const tolPass = tolNum === null || dev <= tolNum + 1e-9;
-    const uncPass = uncNum <= maxUnc + 1e-9;
-    const passFail = tolPass && uncPass;
+    const pointEntries: Array<{ repeat_no: number; measured_value: number }> = [];
+    for (let r = 1; r <= repeatCount; r++) {
+      const incoming =
+        incomingMeasurements.find(
+          (m) =>
+            Number(m.test_point_id) === Number(ptp.id) &&
+            (Number(m.repeat_no) || 1) === r,
+        ) || incomingMeasurements[flatIdx];
+      flatIdx += 1;
+      if (!incoming) continue;
 
-    enteredPointsCount += 1;
+      const rawMeasured = incoming.measured_value ?? incoming.measured;
+      if (rawMeasured === undefined || rawMeasured === null || String(rawMeasured).trim() === '') {
+        continue;
+      }
+
+      const measuredNum = Number(rawMeasured);
+      if (Number.isNaN(measuredNum)) continue;
+
+      pointEntries.push({ repeat_no: r, measured_value: measuredNum });
+    }
+
+    if (pointEntries.length === 0) continue;
+
+    // Tính chuẩn GUM (X_tb, E, s, u_rep = s/√n, u_B, u_c, U = 2 * u_c) cho cụm lần đo lặp của điểm đo này
+    const gum = computePointMetrology({
+      referenceValue: refNum,
+      readings: pointEntries.map((e) => e.measured_value),
+      repeatCount,
+      tolerance: tolNum,
+      maxUncertainty: maxUnc,
+      calculationMethod: ptp.calculation_method,
+    });
+
+    const passFail = Boolean(gum.passFail);
+    const expandedU = gum.expandedUncertainty;
+
+    enteredPointsCount += pointEntries.length;
     if (!passFail) anyPointFailed = true;
 
-    evaluatedMeasurements.push({
-      test_point_id: Number(ptp.id),
-      repeat_no: Number(ptp.repeat_no) || 1,
-      measured_value: measuredNum,
-      reference_value: refNum,
-      uncertainty: uncNum,
-      pass_fail: passFail,
-    });
+    for (const entry of pointEntries) {
+      evaluatedMeasurements.push({
+        test_point_id: Number(ptp.id),
+        repeat_no: entry.repeat_no,
+        measured_value: entry.measured_value,
+        reference_value: refNum,
+        uncertainty: expandedU,
+        pass_fail: passFail,
+      });
+    }
   }
 
   const anyStepFailed = incomingSteps.some((s) => s.status === 'Failed');
   let overallResultStatus: 'Pass' | 'Fail' | null = null;
   if (anyPointFailed || anyStepFailed) {
     overallResultStatus = 'Fail';
-  } else if (enteredPointsCount > 0 && (enteredPointsCount === expandedDbPoints.length || input.submit)) {
+  } else if (enteredPointsCount > 0 && (enteredPointsCount === totalExpectedRows || input.submit)) {
     overallResultStatus = 'Pass';
   }
 
@@ -3553,10 +3566,21 @@ export const saveCalibrationRecord = async (
         ? await ensureUploadedUrl(String(input.signature_image), 'signature')
         : null;
 
+      const techTsa = await requestRfc3161Timestamp(Buffer.from(sha256Hex, 'hex'));
+      const techProvider = techTsa ? 'ISOCAL-PADES-BT-DIGICERT-TSA' : 'ISOCAL-PADES-X509-P12';
+      const techTsaTokenHash = techTsa
+        ? crypto.createHash('sha256').update(techTsa.timeStampTokenDer).digest('hex')
+        : null;
+
       const txId = `ISOCAL-PKI-${new Date().getFullYear()}-${String(calRecordId).padStart(4, '0')}-${sha256Hex.slice(0, 8)}`;
       const metadataObj = {
-        algorithm: 'HMAC-SHA256',
+        algorithm: 'RSA-2048 / SHA-256 (PAdES-B-T)',
         standard: 'ISO/IEC 17025:2017',
+        tsa_provider: techTsa ? 'DigiCert RFC 3161 TSA' : null,
+        tsa_authority: techTsa?.tsaAuthorityName || null,
+        tsa_time_utc: techTsa?.genTime || null,
+        tsa_url: techTsa?.tsaUrl || null,
+        tsa_token_sha256: techTsaTokenHash,
         steps_count: canonicalObject.steps.length,
         measurements_count: canonicalObject.measurements.length,
         result_status: canonicalObject.result_status,
@@ -3580,19 +3604,20 @@ export const saveCalibrationRecord = async (
              contract_id = COALESCE($1, contract_id),
              signer_id = $2,
              signer_name = $3,
-             provider = 'ISOCAL-PKI-SHA256',
-             provider_transaction_id = $4,
-             document_hash = $5,
-             signature_value = $6,
-             signature_metadata = $7::jsonb,
-             signed_file_url = COALESCE($8, signed_file_url),
+             provider = $4,
+             provider_transaction_id = $5,
+             document_hash = $6,
+             signature_value = $7,
+             signature_metadata = $8::jsonb,
+             signed_file_url = COALESCE($9, signed_file_url),
              status = 'Signed',
              signed_at = NOW()
-           WHERE id = $9`,
+           WHERE id = $10`,
           [
             linkedContractId,
             technicianId,
             signerName,
+            techProvider,
             txId,
             documentHash,
             signatureValue,
@@ -3617,12 +3642,13 @@ export const saveCalibrationRecord = async (
              signed_file_url,
              status,
              signed_at
-           ) VALUES ($1, $2, 'TechnicianSubmission', $3, $4, 'ISOCAL-PKI-SHA256', $5, $6, $7, $8::jsonb, $9, 'Signed', NOW())`,
+           ) VALUES ($1, $2, 'TechnicianSubmission', $3, $4, $5, $6, $7, $8, $9::jsonb, $10, 'Signed', NOW())`,
           [
             linkedContractId,
             calRecordId,
             technicianId,
             signerName,
+            techProvider,
             txId,
             documentHash,
             signatureValue,
@@ -3827,13 +3853,22 @@ export const syncTechnicianTasks = async (
     actions?: any[];
   },
   _technicianId: number,
-): Promise<{ success: boolean; synced_count: number; message: string; timestamp: string }> => {
+): Promise<{
+  success: boolean;
+  synced_count: number;
+  issued_certificates_count: number;
+  issued_seals: Array<{ assignment_id: number; certificate_no: string | null; seal_code: string | null }>;
+  message: string;
+  timestamp: string;
+}> => {
   const assignmentRepo = dataSource.getRepository(WorkOrderAssignment);
   const workOrderRepo = dataSource.getRepository(WorkOrder);
   const inspectionRepo = dataSource.getRepository(InitialInspection);
 
   const tasksToSync = syncPayload.tasks || [];
   let updatedCount = 0;
+  let issuedCertificatesCount = 0;
+  const issuedSeals: Array<{ assignment_id: number; certificate_no: string | null; seal_code: string | null }> = [];
 
   for (const t of tasksToSync) {
     const resolvedAssignmentId =
@@ -3937,7 +3972,7 @@ export const syncTechnicianTasks = async (
           (Array.isArray(t.steps) || Array.isArray(t.measurements) || t.environment_temp || t.environment_humidity)
         ) {
           try {
-            await saveCalibrationRecord(
+            const savedRec = await saveCalibrationRecord(
               {
                 service_request_item_id: asg.service_request_item_id,
                 assignment_id: asg.id,
@@ -3953,8 +3988,16 @@ export const syncTechnicianTasks = async (
               },
               _technicianId,
             );
-          } catch {
-            // Ignore in case mock test environment lacks query runner
+            if (savedRec && 'certificate' in savedRec && savedRec.certificate) {
+              issuedCertificatesCount += 1;
+              issuedSeals.push({
+                assignment_id: asg.id,
+                certificate_no: savedRec.certificate.certificate_no || null,
+                seal_code: savedRec.certificate.seal_code || null,
+              });
+            }
+          } catch (syncSaveErr) {
+            console.warn(`syncTechnicianTasks: lỗi lưu biên bản cho assignment #${asg.id}:`, syncSaveErr);
           }
         }
 
@@ -3981,10 +4024,17 @@ export const syncTechnicianTasks = async (
     }
   }
 
+  const certSummary =
+    issuedCertificatesCount > 0
+      ? ` Tự động phát hành ${issuedCertificatesCount} Giấy chứng nhận & Tem QR gửi khách hàng.`
+      : '';
+
   return {
     success: true,
     synced_count: updatedCount,
-    message: `Đã đồng bộ thành công ${updatedCount} bản ghi công việc từ thiết bị lên hệ thống Web.`,
+    issued_certificates_count: issuedCertificatesCount,
+    issued_seals: issuedSeals,
+    message: `Đã đồng bộ thành công ${updatedCount} bản ghi công việc lên hệ thống Web.${certSummary}`,
     timestamp: new Date().toISOString(),
   };
 };

@@ -279,6 +279,33 @@ export const publishProcedure = async (id: number) => {
 };
 
 /**
+ * Ngừng áp dụng (Deactive) một quy trình đang Active -> Obsolete (vẫn bảo toàn dữ liệu truy vết ISO/IEC 17025).
+ */
+export const deactivateProcedure = async (id: number) => {
+  const repo = dataSource.getRepository(CalibrationProcedure);
+  const procedure = await repo.findOne({ where: { id } });
+
+  if (!procedure) {
+    throw new AppError('Procedure not found.', 404, ERROR_CODES.NOT_FOUND);
+  }
+
+  if (procedure.status === 'Obsolete') {
+    return procedure;
+  }
+
+  if (procedure.status !== 'Active') {
+    throw new AppError(
+      'Chỉ có thể ngừng áp dụng quy trình đang ở trạng thái Active.',
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
+  }
+
+  procedure.status = 'Obsolete';
+  return await repo.save(procedure);
+};
+
+/**
  * Nhân bản tạo version mới từ bản quy trình hiện tại (Draft mới)
  */
 export const cloneProcedure = async (id: number, nextVersion?: string) => {

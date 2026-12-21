@@ -151,37 +151,6 @@ function QuotationPricingSummary({
         </div>
       </div>
 
-      <ul className="qt-validation-list">
-        <li className={selectedRequest ? 'passed' : ''}>
-          <span aria-hidden="true">{selectedRequest ? '✓' : '○'}</span>
-          Đã chọn Phiếu yêu cầu dịch vụ ({selectedRequest?.code || 'Chưa chọn'})
-        </li>
-        <li className={hasValidLineItems ? 'passed' : ''}>
-          <span aria-hidden="true">{hasValidLineItems ? '✓' : '○'}</span>
-          Tất cả dòng báo giá có mô tả, đơn giá hợp lệ và giảm giá dòng không vượt đơn giá
-        </li>
-        <li className={isDiscountValid && Number(travelFee) >= 0 ? 'passed' : ''}>
-          <span aria-hidden="true">{isDiscountValid && Number(travelFee) >= 0 ? '✓' : '○'}</span>
-          Thỏa mãn ràng buộc CSDL: <code>discount_amount &lt;= subtotal</code> và <code>travel_fee &gt;= 0</code>
-        </li>
-        <li className={!lockedQuotation ? 'passed' : ''}>
-          <span aria-hidden="true">{!lockedQuotation ? '✓' : '✕'}</span>
-          {lockedQuotation
-            ? `Đơn đã có báo giá hiệu lực (${lockedQuotation.quotation_code} · ${lockedQuotation.status}) — không tạo trùng`
-            : activeDraftQuotation
-              ? `Đang chỉnh sửa trực tiếp bản nháp ${activeDraftQuotation.quotation_code} (không sinh bản ghi thừa)`
-              : 'Đơn chưa có báo giá hiệu lực — đủ điều kiện khởi tạo'}
-        </li>
-        {activeDraftQuotation?.head_sales_decision === 'Rejected' && (
-          <li className={!isUnchangedFromRejection ? 'passed' : ''}>
-            <span aria-hidden="true">{!isUnchangedFromRejection ? '✓' : '✕'}</span>
-            {!isUnchangedFromRejection
-              ? 'Đã thay đổi tổng tiền hoặc chiết khấu so với lúc bị HeadSales từ chối'
-              : `Cảnh báo chống spam: Chưa điều chỉnh tổng tiền hoặc mức chiết khấu (${formatCurrency(totalAmount)})`}
-          </li>
-        )}
-      </ul>
-
       {activeDraftQuotation?.head_sales_decision === 'Rejected' && (
         <div
           style={{

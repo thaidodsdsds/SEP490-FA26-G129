@@ -83,17 +83,6 @@ function RequestSummaryCard({
         </div>
       )}
 
-      <ul className="sr-validation-list">
-        <li className={selectedCustomer ? 'passed' : ''}>
-          <span aria-hidden="true">{selectedCustomer ? '✓' : '○'}</span>
-          Đã chọn khách hàng sở hữu thiết bị
-        </li>
-        <li className={selectedDevices.length > 0 ? 'passed' : ''}>
-          <span aria-hidden="true">{selectedDevices.length > 0 ? '✓' : '○'}</span>
-          Đã chọn ít nhất một thiết bị đo lường ({selectedDevices.length} thiết bị)
-        </li>
-      </ul>
-
       {formError && (
         <p className="sr-form-error" role="alert">
           {formError}

@@ -8,6 +8,33 @@ interface SendResetPasswordEmailOptions {
 }
 
 let transporterInstance: Transporter | null = null;
+let fallbackTransporterInstance: Transporter | null = null;
+
+const createSmtpTransporter = (overridePort?: number, overrideSecure?: boolean): Transporter => {
+  const isGmail = env.smtp.host.includes('gmail') || env.smtp.user.includes('@gmail.com');
+  const host = isGmail ? 'smtp.gmail.com' : env.smtp.host;
+  const port = overridePort ?? (isGmail ? 587 : env.smtp.port);
+  const secure = overrideSecure ?? (isGmail ? port === 465 : env.smtp.secure);
+
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    requireTLS: !secure && isGmail,
+    auth: {
+      user: env.smtp.user,
+      pass: env.smtp.pass,
+    },
+    connectionTimeout: 12000,
+    greetingTimeout: 12000,
+    socketTimeout: 20000,
+    tls: {
+      servername: host,
+    },
+    // Ép IPv4 để tránh lỗi AggregateError ENETUNREACH khi mạng Wi-Fi/4G không cấp IPv6
+    ...({ family: 4 } as Record<string, unknown>),
+  });
+};
 
 export const getMailTransporter = (): Transporter | null => {
   if (!env.smtp.user || !env.smtp.pass) {
@@ -15,26 +42,33 @@ export const getMailTransporter = (): Transporter | null => {
   }
 
   if (!transporterInstance) {
+    const primary = createSmtpTransporter();
     const isGmail = env.smtp.host.includes('gmail') || env.smtp.user.includes('@gmail.com');
-    transporterInstance = nodemailer.createTransport(
-      isGmail
-        ? {
-            service: 'gmail',
-            auth: {
-              user: env.smtp.user,
-              pass: env.smtp.pass,
-            },
+    const originalSendMail = primary.sendMail.bind(primary);
+
+    // Tự động retry sang cổng dự phòng (587 <-> 465) nếu gặp lỗi socket/timeout thoáng qua
+    primary.sendMail = (async (mailOptions: any) => {
+      try {
+        return await originalSendMail(mailOptions);
+      } catch (err: any) {
+        const code = String(err?.code || err?.originalCode || '');
+        const isTransient =
+          code === 'ESOCKET' ||
+          code === 'ETIMEDOUT' ||
+          code === 'ENETUNREACH' ||
+          code === 'ECONNECTION' ||
+          code === 'ECONNRESET';
+        if (isGmail && isTransient) {
+          if (!fallbackTransporterInstance) {
+            fallbackTransporterInstance = createSmtpTransporter(465, true);
           }
-        : {
-            host: env.smtp.host,
-            port: env.smtp.port,
-            secure: env.smtp.secure,
-            auth: {
-              user: env.smtp.user,
-              pass: env.smtp.pass,
-            },
-          },
-    );
+          return await fallbackTransporterInstance.sendMail(mailOptions);
+        }
+        throw err;
+      }
+    }) as Transporter['sendMail'];
+
+    transporterInstance = primary;
   }
 
   return transporterInstance;

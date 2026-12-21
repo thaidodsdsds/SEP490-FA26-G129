@@ -9,11 +9,13 @@ import {
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import ReferenceDocumentsEditor from '../../../../components/ui/ReferenceDocumentsEditor.jsx';
 import ProcedureStepTracker from './ProcedureStepTracker.jsx';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 function ProcedureHeaderPage() {
   const { id } = useParams();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
+  const basePath = useProcedureBasePath();
 
   const [serviceTypes, setServiceTypes] = useState([]);
   const [formData, setFormData] = useState({
@@ -89,10 +91,10 @@ function ProcedureHeaderPage() {
       if (isEditing) {
         await updateProcedureApi(id, payload);
         setFeedback('Đã cập nhật thông tin chung quy trình.');
-        navigate(`/internal/head-of-tech/procedures/${id}/steps`);
+        navigate(`${basePath}/${id}/steps`);
       } else {
         const created = await createProcedureApi(payload);
-        navigate(`/internal/head-of-tech/procedures/${created.id}/steps`);
+        navigate(`${basePath}/${created.id}/steps`);
       }
     } catch (err) {
       setError(err?.response?.data?.error?.message || err?.message || 'Có lỗi khi lưu quy trình.');
@@ -333,7 +335,7 @@ function ProcedureHeaderPage() {
               >
                 <button
                   className="button button-secondary"
-                  onClick={() => navigate('/internal/head-of-tech/procedures')}
+                  onClick={() => navigate(basePath)}
                   type="button"
                 >
                   ← Hủy & Quay lại

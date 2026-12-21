@@ -1125,7 +1125,7 @@ export const approveContract = async (
 
   await dataSource.transaction(async (manager) => {
     await createSignatureRecord(manager, contract, COMPANY_SIGNATURE_PURPOSE, actor.id, 'Lê Đắc Luật', {
-      signer_position: 'Tổng Giám đốc (CEO)',
+      signer_position: ' Giám đốc (CEO)',
       company_name: contract.party_b_name || 'CÔNG TY CỔ PHẦN HIỆU CHUẨN ISOCAL',
       tax_code: contract.party_b_tax_code || '2301146239',
     });

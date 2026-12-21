@@ -56,6 +56,40 @@ function StandardsPage() {
     await fetchStandards();
   };
 
+  const handleToggleStandardStatus = async (row) => {
+    const isExpired = Boolean(row.is_expired || row.status === 'Expired');
+    if (isExpired) {
+      setFeedback(
+        `Chuẩn "${row.name}" đã hết hạn hiệu chuẩn — vui lòng bấm "Chỉnh sửa" để gia hạn ngày hiệu chuẩn mới trước khi kích hoạt lại.`,
+      );
+      setFeedbackType('error');
+      return;
+    }
+    const nextStatus = row.status === 'Active' ? 'Inactive' : 'Active';
+    const ok = window.confirm(
+      nextStatus === 'Inactive'
+        ? `Xác nhận TẠM NGỪNG (Inactive) chuẩn đối chứng "${row.name}" (${row.serial_number})?\n\nChuẩn tạm ngừng sẽ bị chặn không cho phân công kỹ thuật viên.`
+        : `Xác nhận KÍCH HOẠT (Active) chuẩn đối chứng "${row.name}" (${row.serial_number})?`,
+    );
+    if (!ok) return;
+
+    try {
+      await updateMasterStandardApi(row.id, { status: nextStatus });
+      setFeedback(
+        nextStatus === 'Inactive'
+          ? `Đã tạm ngừng (Inactive) chuẩn "${row.name}".`
+          : `Đã kích hoạt (Active) chuẩn "${row.name}".`,
+      );
+      setFeedbackType('success');
+      await fetchStandards();
+    } catch (err) {
+      setFeedback(
+        err?.response?.data?.error?.message || 'Không thể cập nhật trạng thái chuẩn đối chứng.',
+      );
+      setFeedbackType('error');
+    }
+  };
+
   const expiredCount = standards.filter((s) => s.is_expired).length;
   const expiringSoonCount = standards.filter((s) => s.expiring_soon).length;
 
@@ -242,18 +276,54 @@ function StandardsPage() {
               {
                 key: 'action',
                 label: 'Thao tác',
-                render: (row) => (
-                  <button
-                    className="small-action"
-                    onClick={() => {
-                      setEditingStandard(row);
-                      setModalOpen(true);
-                    }}
-                    type="button"
-                  >
-                    Chỉnh sửa
-                  </button>
-                ),
+                render: (row) => {
+                  const isExpired = Boolean(row.is_expired || row.status === 'Expired');
+                  const isActive = !isExpired && row.status === 'Active';
+                  return (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        className="small-action"
+                        onClick={() => {
+                          setEditingStandard(row);
+                          setModalOpen(true);
+                        }}
+                        type="button"
+                      >
+                        Chỉnh sửa
+                      </button>
+                      <button
+                        className="small-action"
+                        disabled={isExpired}
+                        onClick={() => handleToggleStandardStatus(row)}
+                        style={
+                          isExpired
+                            ? { opacity: 0.5, cursor: 'not-allowed' }
+                            : isActive
+                              ? {
+                                  borderColor: '#fca5a5',
+                                  color: '#b91c1c',
+                                  background: '#fef2f2',
+                                }
+                              : {
+                                  borderColor: '#86efac',
+                                  color: '#15803d',
+                                  background: '#f0fdf4',
+                                }
+                        }
+                        title={
+                          isExpired
+                            ? 'Chuẩn đã hết hạn — hãy bấm Chỉnh sửa để cập nhật ngày hết hạn hiệu chuẩn mới'
+                            : isActive
+                              ? 'Tạm ngừng sử dụng chuẩn này'
+                              : 'Kích hoạt lại chuẩn này'
+                        }
+                        type="button"
+                      >
+                        {isActive ? 'Tạm ngừng' : 'Kích hoạt'}
+                      </button>
+                    </div>
+                  );
+                },
               },
             ]}
             rows={standards}

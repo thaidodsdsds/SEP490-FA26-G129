@@ -5,6 +5,7 @@ import {
   getSingleProcedure,
   patchProcedureDocuments,
   postCloneProcedure,
+  postDeactivateProcedure,
   postParameter,
   postProcedure,
   postPublishProcedure,
@@ -47,6 +48,11 @@ proceduresRoutes.post(
   '/:id/publish',
   authorize('Reviewer', 'Admin', 'admin', 'reviewer', 'Head of Tech', 'headoftech', 'HeadTechnician', 'headtechnician'),
   postPublishProcedure,
+);
+proceduresRoutes.post(
+  '/:id/deactivate',
+  authorize('Reviewer', 'Admin', 'admin', 'reviewer', 'Head of Tech', 'headoftech', 'HeadTechnician', 'headtechnician'),
+  postDeactivateProcedure,
 );
 proceduresRoutes.post(
   '/:id/clone',

@@ -9,6 +9,7 @@ import {
   Contract,
   DigitalSignature,
 } from '../../database/entities.js';
+import { signPdfBufferWithPades } from '../../common/esign/pdf-signing.service.js';
 
 const PAGE_MARGIN = 40;
 const CONTENT_WIDTH = 595.28 - PAGE_MARGIN * 2;
@@ -537,13 +538,33 @@ export const saveSignedContractPdf = async (
     order: { id: 'ASC' },
   });
 
-  const buffer = await generateContractPdfBuffer(contract, signatures);
-  const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+  const rawBuffer = await generateContractPdfBuffer(contract, signatures);
+
+  // Ký mật mã PKCS#7 / PAdES thật vào file Hợp đồng PDF thông qua SigningProvider (mặc định ISOCAL X.509 P12, sẵn Adapter VNPT SmartCA)
+  let finalBuffer = rawBuffer;
+  let hash = crypto.createHash('sha256').update(rawBuffer).digest('hex');
+  try {
+    const signed = await signPdfBufferWithPades({
+      pdfBuffer: rawBuffer,
+      signerName:
+        contract.party_a_representative ||
+        contract.party_a_name ||
+        'ISOCAL Calibration Laboratory',
+      reason: `Digitally Signed Calibration Service Contract ${contract.contract_code}`,
+      location: 'Ha Noi, Vietnam',
+      contactInfo: 'esign@isocal.vn',
+      documentCode: contract.contract_code,
+    });
+    finalBuffer = signed.signedPdfBuffer;
+    hash = signed.documentSha256;
+  } catch (signErr) {
+    console.warn('[ContractPDF] Không thể nhúng chữ ký PAdES, dùng bản PDF gốc:', signErr);
+  }
 
   const storageDir = path.resolve(process.cwd(), 'storage', 'contracts');
   fs.mkdirSync(storageDir, { recursive: true });
   const fileName = `contract-${contract.id}-signed.pdf`;
-  fs.writeFileSync(path.join(storageDir, fileName), buffer);
+  fs.writeFileSync(path.join(storageDir, fileName), finalBuffer);
 
   const fileUrl = path.posix.join('storage', 'contracts', fileName);
   const now = new Date();

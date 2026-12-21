@@ -11,7 +11,16 @@ const links = [
       { to: '/internal/admin/roles', label: 'Vai trò & quyền' },
     ],
   },
-
+  {
+    id: 'admin-metrology',
+    icon: '📏',
+    label: 'Tiêu chuẩn & Chuẩn đo',
+    children: [
+      { to: '/internal/admin/procedures', label: 'Quy trình đo lường (ĐLVN)' },
+      { to: '/internal/admin/standards', label: 'Chuẩn đối chứng' },
+      { to: '/internal/admin/service-types', label: 'Danh mục dịch vụ' },
+    ],
+  },
   {
     id: 'admin-system',
     icon: '⚙️',

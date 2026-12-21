@@ -414,7 +414,7 @@ export function TechnicianDigitalSignatureModal({
           />
           <span>
             Tôi hiểu rằng sau khi nhấn <strong>Xác nhận Ký số</strong>, toàn bộ thông số các lần đo và bước kỹ thuật sẽ bị{' '}
-            <strong>khóa chỉnh sửa (Read-only)</strong> và chuyển sang hàng chờ soát xét của Trưởng phòng Kỹ thuật.
+            <strong>khóa chỉnh sửa (Read-only)</strong>, tự động phát hành Giấy chứng nhận điện tử, sinh Tem mã QR và gửi kết quả tới khách hàng (hoặc tự động cấp ngay khi đồng bộ nếu đang ngoại tuyến).
           </span>
         </label>
 
@@ -499,8 +499,16 @@ export function TechnicianSignedDetailsCard({ task, currentUserName, effectiveOn
           </div>
           <div style={{ marginTop: '6px', display: 'grid', gap: '3px', color: '#166534' }}>
             <div>
-              • <strong>Người ký:</strong> {signer} · <strong>Nhà cung cấp:</strong> {sig.provider || 'ISOCAL-PKI-SHA256'}
+              • <strong>Người ký:</strong> {signer} · <strong>Chuẩn ký:</strong>{' '}
+              {sig.provider || 'ISOCAL-PADES-BT-DIGICERT-TSA'}
             </div>
+            {sig.signature_metadata?.tsa_authority && (
+              <div>
+                • <strong>Dấu thời gian bên thứ 3 (RFC 3161):</strong>{' '}
+                {sig.signature_metadata.tsa_authority}
+                {sig.signature_metadata?.tsa_time_utc ? ` (${sig.signature_metadata.tsa_time_utc})` : ''}
+              </div>
+            )}
             <div>
               • <strong>Thời điểm ký:</strong>{' '}
               {signedAt ? new Date(signedAt).toLocaleString('vi-VN') : 'Đã ghi nhận'} ·{' '}

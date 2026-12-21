@@ -1,0 +1,10 @@
+{
+  "subject": "CN=ISOCAL Calibration Laboratory (eSign), O=ISOCAL Calibration Laboratory JSC, OU=Phong Hieu chuan & Kiem dinh ISO/IEC 17025, L=Ha Noi, C=VN, E=esign@isocal.vn",
+  "issuer": "CN=ISOCAL Metrology Root CA, O=ISOCAL Calibration Laboratory JSC, OU=ISO/IEC 17025 Digital Trust Authority, L=Ha Noi, C=VN",
+  "serial": "376335E0ECC975EB0527C7CE",
+  "thumbprintSha256": "B28A674349A3FF25E97380E00884384347DBCB0D309FF7E2B6B73F41A66FAE94",
+  "algorithm": "RSA-2048 / SHA-256 (PKCS#7 / PAdES)",
+  "validFrom": "2026-12-19T10:13:23.370Z",
+  "validTo": "2031-12-19T10:13:23.370Z",
+  "rootCertFile": "ISOCAL-Root-CA.crt"
+}

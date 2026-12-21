@@ -2,15 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   cloneProcedureApi,
+  deactivateProcedureApi,
   getProceduresApi,
   getServiceTypesApi,
   publishProcedureApi,
 } from '../../../../services/procedure-service.js';
 import ReviewerPageShell from '../../shared/ReviewerPageShell.jsx';
 import StatusPill from '../../shared/StatusPill.jsx';
+import { useProcedureBasePath } from './useProcedureBasePath.js';
 
 function ProceduresPage() {
   const navigate = useNavigate();
+  const basePath = useProcedureBasePath();
   const [procedures, setProcedures] = useState([]);
   const [serviceTypes, setServiceTypes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -45,19 +48,45 @@ function ProceduresPage() {
   }, [loadData]);
 
   const handlePublish = async (proc) => {
+    const isReactivate = proc.status === 'Obsolete';
     if (
       !window.confirm(
-        `Xác nhận phát hành "${proc.version}" của "${proc.service_type?.name}" thành ACTIVE?`
+        isReactivate
+          ? `Xác nhận KÍCH HOẠT LẠI (Active) quy trình "${proc.version}" của "${proc.service_type?.name}"?\n\nLưu ý: Phiên bản Active hiện tại (nếu có) của cùng loại dịch vụ sẽ tự động chuyển sang Obsolete.`
+          : `Xác nhận phát hành "${proc.version}" của "${proc.service_type?.name}" thành ACTIVE?`,
       )
     ) {
       return;
     }
+    setError('');
     try {
       await publishProcedureApi(proc.id);
-      setFeedback(`Đã phát hành Active phiên bản ${proc.version}.`);
+      setFeedback(
+        isReactivate
+          ? `Đã kích hoạt lại quy trình ${proc.version} sang trạng thái Active.`
+          : `Đã phát hành Active phiên bản ${proc.version}.`,
+      );
       loadData();
     } catch (err) {
-      setError(err?.response?.data?.error?.message || 'Lỗi khi phát hành quy trình.');
+      setError(err?.response?.data?.error?.message || 'Lỗi khi kích hoạt quy trình.');
+    }
+  };
+
+  const handleDeactivate = async (proc) => {
+    if (
+      !window.confirm(
+        `Xác nhận NGỪNG ÁP DỤNG (Deactive -> Obsolete) quy trình "${proc.version}" của "${proc.service_type?.name}"?\n\nQuy trình sẽ không còn được chọn cho thẩm định kỹ thuật mới, nhưng toàn bộ lịch sử hồ sơ cũ vẫn được bảo toàn theo ISO/IEC 17025.`,
+      )
+    ) {
+      return;
+    }
+    setError('');
+    try {
+      await deactivateProcedureApi(proc.id);
+      setFeedback(`Đã ngừng áp dụng (Obsolete) phiên bản ${proc.version}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.response?.data?.error?.message || 'Lỗi khi ngừng áp dụng quy trình.');
     }
   };
 
@@ -65,7 +94,7 @@ function ProceduresPage() {
     try {
       const cloned = await cloneProcedureApi(proc.id);
       setFeedback(`Đã tạo bản nháp mới ${cloned.version} từ ${proc.version}.`);
-      navigate(`/internal/head-of-tech/procedures/${cloned.id}/edit`);
+      navigate(`${basePath}/${cloned.id}/edit`);
     } catch (err) {
       setError(err?.response?.data?.error?.message || 'Lỗi khi nhân bản quy trình.');
     }
@@ -86,7 +115,7 @@ function ProceduresPage() {
             <h2>Danh sách quy trình kỹ thuật</h2>
             <p>Quy trình gồm 3 cấp: CalibrationProcedure → ProcedureStep → ProcedureParameter → ProcedureTestPoint.</p>
           </div>
-          <Link className="button button-primary" to="/internal/head-of-tech/procedures/new">
+          <Link className="button button-primary" to={`${basePath}/new`}>
             + Tạo quy trình mới
           </Link>
         </div>
@@ -177,13 +206,13 @@ function ProceduresPage() {
                       <>
                         <Link
                           className="button button-secondary"
-                          to={`/internal/head-of-tech/procedures/${proc.id}/steps`}
+                          to={`${basePath}/${proc.id}/steps`}
                         >
                           Cấu hình bước & thông số
                         </Link>
                         <Link
                           className="button button-primary"
-                          to={`/internal/head-of-tech/procedures/${proc.id}/preview`}
+                          to={`${basePath}/${proc.id}/preview`}
                         >
                           Xem trước & Phát hành
                         </Link>
@@ -192,10 +221,37 @@ function ProceduresPage() {
                       <>
                         <Link
                           className="button button-secondary"
-                          to={`/internal/head-of-tech/procedures/${proc.id}`}
+                          to={`${basePath}/${proc.id}`}
                         >
                           Xem chi tiết
                         </Link>
+                        {isActive ? (
+                          <button
+                            className="button button-secondary"
+                            onClick={() => handleDeactivate(proc)}
+                            style={{
+                              borderColor: '#fca5a5',
+                              color: '#b91c1c',
+                              background: '#fef2f2',
+                            }}
+                            type="button"
+                          >
+                            Ngừng áp dụng
+                          </button>
+                        ) : (
+                          <button
+                            className="button button-secondary"
+                            onClick={() => handlePublish(proc)}
+                            style={{
+                              borderColor: '#86efac',
+                              color: '#15803d',
+                              background: '#f0fdf4',
+                            }}
+                            type="button"
+                          >
+                            Kích hoạt lại
+                          </button>
+                        )}
                         <button
                           className="button button-secondary"
                           onClick={() => handleClone(proc)}
